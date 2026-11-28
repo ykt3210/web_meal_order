@@ -1,0 +1,90 @@
+/* 食事箋の印刷用（A4 縦） */
+@page { size: A4 portrait; margin: 15mm; }
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: #eee; color: #000;
+  font-family: "Hiragino Mincho ProN", "Yu Mincho", serif; font-size: 11pt;
+}
+.toolbar {
+  display: flex; align-items: center; gap: 16px; padding: 10px 20px;
+  background: #e46c0a; font-family: system-ui, "Hiragino Sans", sans-serif;
+}
+.toolbar a, .toolbar .muted { color: #fff; }
+.toolbar .muted { opacity: .85; font-size: .9rem; }
+.toolbar .push-right { margin-left: auto; }
+.toolbar button {
+  font: inherit; padding: 6px 20px; border: 1px solid #fff; border-radius: 6px;
+  background: #fff; color: #b4530a; font-weight: bold; cursor: pointer;
+}
+
+/* 画面では用紙の大きさで表示 */
+.sheet {
+  width: 210mm; min-height: 297mm; margin: 16px auto; padding: 15mm;
+  background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.2);
+}
+.sheet > header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6mm; }
+h1 { margin: 4mm 0 0; font-size: 22pt; letter-spacing: .3em; }
+h1 .facility { font-size: 14pt; letter-spacing: .05em; font-weight: normal; margin-left: 2mm; }
+
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #000; padding: 2.5mm 3mm; vertical-align: middle; text-align: left; }
+th { background: #f2f2f2; font-weight: normal; white-space: nowrap; width: 1%; }
+
+.stamps { width: auto; }
+.stamps th { width: 22mm; text-align: center; font-size: 9pt; padding: 1mm; }
+.stamps td { height: 20mm; }
+
+.info { margin-bottom: 5mm; }
+.info .name { font-size: 15pt; font-weight: bold; }
+.info .em { font-size: 12pt; }
+
+.body th { width: 28mm; }
+.body td { height: 12mm; }
+.body td.free { height: 30mm; vertical-align: top; white-space: pre-wrap; }
+
+.opt { display: inline-block; margin-right: 6mm; color: #555; }
+.opt.on { color: #000; font-weight: bold; }
+.amount { margin-left: 4mm; padding-left: 4mm; border-left: 1px solid #999; }
+.amount strong { font-size: 12pt; }
+
+footer { margin-top: 4mm; text-align: right; font-size: 9pt; color: #333; }
+
+@media print {
+  body { background: #fff; }
+  .no-print { display: none !important; }
+  .sheet { width: auto; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
+  th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* ---- 食止めの印刷（サ高住・看多機のシートに合わせた配置） ---- */
+.stop-sheet { font-family: "Hiragino Sans", "Yu Gothic", sans-serif; }
+.stop-sheet > header { align-items: center; }
+.stop-title { flex: 1; text-align: center; font-size: 20pt; letter-spacing: .02em; font-weight: normal; margin: 0; }
+.stop-sheet table + table { margin-top: 5mm; }
+.stop-sheet th { background: #d9d9d9; text-align: center; font-size: 9pt; width: 18mm; padding: 2mm; }
+.stop-sheet .person td { height: 10mm; }
+.stop-sheet .person .name { font-size: 13pt; }
+.stop-sheet .person .sama { float: right; font-size: 10pt; }
+.stop-sheet .person th.sub { width: 34mm; }
+.stop-sheet .person td.short { width: 50mm; }
+.stop-sheet .slots td { border-left: none; border-right: none; height: 9mm; font-size: 11pt; }
+.stop-sheet .slots td:last-child { border-right: 1px solid #000; }
+.stop-sheet .slots td.date { width: 62mm; padding-left: 10mm; }
+.stop-sheet .slots td.meals { text-align: center; white-space: nowrap; }
+.stop-sheet .slots td.mode { width: 32mm; white-space: nowrap; }
+.circ { display: inline-block; margin: 0 2.5mm; padding: .3mm 1.8mm; border: 1.5px solid transparent; border-radius: 999px; }
+.circ.on { border-color: #000; font-weight: bold; }
+.stop-sheet .remarks th { height: 40mm; }
+.stop-sheet .remarks td { vertical-align: top; }
+.stop-sheet .remarks .text { white-space: pre-wrap; }
+.stop-sheet .remarks .reason { margin-bottom: 2mm; }
+@media print {
+  .circ.on { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+.stop-sheet .prev-caption { margin-top: 14mm; font-size: 12pt; font-weight: bold; color: #000; }
+.stop-sheet .prev-caption + table { margin-top: 2mm; }
+.stop-sheet .prev-slots td { color: #333; font-size: 11pt; height: 9mm; }
+.stop-sheet .prev-slots .circ.on { border-style: dashed; }
+.stop-sheet .prev-remarks th { height: 30mm; }
+.stop-sheet .prev-remarks td { color: #333; }

@@ -1,0 +1,3 @@
+{# 食事箋の短い要約。o = meal_orders の1行 #}
+{{ o.meal_form }} / {{ o.staple }} {{ o.staple_amount }} / 副菜 {{ o.side_dish }}
+{%- if o.thickness != 'なし' %} / とろみ {{ o.thickness }}{% endif %}

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <h2>利用者一覧</h2>
+  {% if include_left %}
+    <a href="{{ url_for('customer_list') }}">退所者を隠す</a>
+  {% else %}
+    <a href="{{ url_for('customer_list', all=1) }}">退所者も表示</a>
+  {% endif %}
+</div>
+<table>
+  <thead>
+    <tr><th>居室</th><th>名前</th><th>性別</th><th>年齢</th><th>介護度</th><th>現在の食事箋</th></tr>
+  </thead>
+  <tbody>
+  {% for c in customers %}
+    {% set o = current.get(c.id) %}
+    <tr class="{{ 'inactive' if c.left else '' }}">
+      <td class="num">{{ c.room_number or '' }}</td>
+      <td><a href="{{ url_for('customer_detail', customer_id=c.id) }}">{{ c.name }}</a>{% if c.left %} <small>（退所）</small>{% endif %}</td>
+      <td>{{ c.gender_label }}</td>
+      <td class="num">{{ c.age }}歳</td>
+      <td>{{ c.care_label }}</td>
+      <td class="left">{% if o %}{% include "_summary.html" %}<br><small class="muted">{{ o.start_date | start_label }}</small>{% else %}<span class="muted">未登録</span>{% endif %}
+        {% for s in stops.get(c.id, []) %}
+          <div class="stop-line"><span class="badge stop-{{ s.status }}">{{ '食止め中' if s.status == 'active' else '食止め予定' }}</span>
+            {{ s | stop_label }}{% if s.stop_mode == 'から' %} → {{ s | until_label }}{% endif %}（{{ s.reason }}）</div>
+        {% endfor %}
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6">利用者がいません</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

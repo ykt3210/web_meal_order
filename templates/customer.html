@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ customer.name }} さん</h2>
+<dl class="profile">
+  <dt>性別</dt><dd>{{ customer.gender_label }}</dd>
+  <dt>生年月日</dt><dd>{{ customer.birthday | wareki }}</dd>
+  <dt>年齢</dt><dd>{{ customer.age }}歳</dd>
+  <dt>介護度</dt><dd>{{ customer.care_label }}</dd>
+  <dt>居室</dt><dd>{{ customer.room_number or '—' }}</dd>
+</dl>
+
+<div class="section-head">
+  <h3>食止めの履歴</h3>
+  <a class="btn small stop" href="{{ url_for('stop_new', customer_id=customer.id) }}">食止めを登録</a>
+</div>
+{% set stop_badges = {'active': '食止め中', 'future': '予定', 'past': '終了'} %}
+{% if stops %}
+<table class="stops">
+  <thead><tr><th></th><th>食止め</th><th>まで</th><th>理由</th><th>備考</th><th>記録日時</th><th></th></tr></thead>
+  <tbody>
+  {% for s in stops %}
+    <tr class="{{ 'inactive' if s.status == 'past' }}">
+      <td><span class="badge stop-{{ s.status }}">{{ stop_badges[s.status] }}</span></td>
+      {% set p = s | prev %}
+      <td class="left">{{ s | stop_label }}{% if p %}<div class="prev">変更前：{{ p | stop_label }}</div>{% endif %}</td>
+      <td class="left">{{ s | until_label }}{% if p %}<div class="prev">変更前：{{ p | until_label }}</div>{% endif %}</td>
+      <td>{{ s.reason }}{% if p and p.reason != s.reason %}<div class="prev">変更前：{{ p.reason }}</div>{% endif %}</td>
+      <td class="left pre">{{ s.remarks or '' }}</td>
+      <td class="left"><small>{{ s.recorded_at | wareki(true) }}</small></td>
+      <td class="bulk">
+        <a class="btn small" href="{{ url_for('stop_print', stop_id=s.id) }}" target="_blank">印刷</a>
+        <a class="btn small" href="{{ url_for('stop_edit', stop_id=s.id) }}">編集</a>
+        <form method="post" action="{{ url_for('stop_delete', stop_id=s.id) }}" onsubmit="return confirm('この食止めを削除しますか？')">
+          <button class="small danger">削除</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+  <p class="muted">食止めの登録はありません。</p>
+{% endif %}
+
+<div class="section-head">
+  <h3>食事箋の履歴</h3>
+  <a class="btn small" href="{{ url_for('order_new', customer_id=customer.id) }}">食事箋の変更を登録</a>
+</div>
+{% set ns = namespace(current_found=false) %}
+{% for o in orders %}
+  {% if o.start_date > now %}{% set badge = ('予定', 'future') %}
+  {% elif not ns.current_found %}{% set badge = ('現在', 'current') %}{% set ns.current_found = true %}
+  {% else %}{% set badge = ('過去', 'past') %}{% endif %}
+  <section class="card {{ badge[1] }}">
+    <header>
+      <span class="badge {{ badge[1] }}">{{ badge[0] }}</span>
+      <strong>開始 {{ o.start_date | start_label }}</strong>
+      <span class="muted">変更日時 {{ o.change_date | wareki(true) }} ・ {{ o.reason }}</span>
+      <span class="actions">
+        <a class="btn small" href="{{ url_for('order_print', order_id=o.id) }}" target="_blank">印刷</a>
+        <a class="btn small" href="{{ url_for('order_edit', order_id=o.id) }}">編集</a>
+        <form method="post" action="{{ url_for('order_delete', order_id=o.id) }}" onsubmit="return confirm('この記録を削除しますか？')">
+          <button class="small danger">削除</button>
+        </form>
+      </span>
+    </header>
+    <dl class="grid">
+      <dt>食事形態</dt><dd>{{ o.meal_form }}</dd>
+      <dt>主食</dt><dd>{{ o.staple }} {{ o.staple_amount }}</dd>
+      <dt>副菜</dt><dd>{{ o.side_dish }}</dd>
+      <dt>飲料</dt><dd>{{ o.drinks or 'なし' }}</dd>
+      <dt>おやつ</dt><dd>{{ o.snack }}</dd>
+      <dt>補助食品</dt><dd>{{ o.supplements.replace(',', '・') or 'なし' }}</dd>
+      <dt>とろみ</dt><dd>{{ o.thickness }}</dd>
+      <dt>禁忌</dt><dd class="pre">{{ o.contraindication or '—' }}</dd>
+      <dt>備考</dt><dd class="pre">{{ o.remarks or '—' }}</dd>
+    </dl>
+  </section>
+{% else %}
+  <p class="muted">まだ登録されていません。</p>
+{% endfor %}
+{% endblock %}

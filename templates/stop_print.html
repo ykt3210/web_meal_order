@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>食止め {{ customer.name }} {{ s.stop_at | wareki }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='print.css') }}">
+</head>
+<body>
+{# 選択肢を並べ、選ばれたものを ○ で囲む #}
+{% macro circles(options, selected) -%}
+  {% for v in options %}<span class="circ {{ 'on' if v == selected }}">{{ v }}</span>{% endfor %}
+{%- endmacro %}
+
+<div class="toolbar no-print">
+  <a href="{{ url_for('customer_detail', customer_id=customer.id) }}">← {{ customer.name }} さんの画面に戻る</a>
+  <span class="muted push-right">用紙：A4 縦</span>
+  <button onclick="window.print()" class="primary">印刷する</button>
+</div>
+
+<article class="sheet stop-sheet">
+  <header>
+    <h1 class="stop-title">食止め(サ高住・看多機)</h1>
+    <table class="stamps">
+      <tr><th>栄養士</th><th>記入者</th></tr>
+      <tr><td></td><td></td></tr>
+    </table>
+  </header>
+
+  <table class="person">
+    <tr>
+      <th>記録日時</th><td colspan="3">{{ s.recorded_at | wareki(true) }}</td>
+    </tr>
+    <tr>
+      <th>氏名</th><td class="name">{{ customer.name }}<span class="sama">様</span></td>
+      <th class="sub">性別</th><td class="short">{{ customer.gender_label }}</td>
+    </tr>
+    <tr>
+      <th>生年月日</th><td>{{ customer.birthday | wareki }}</td>
+      <th class="sub">年齢</th><td class="short">{{ age_at_stop }}歳</td>
+    </tr>
+    <tr>
+      <th>介護度</th><td colspan="3">{{ customer.care_label }}</td>
+    </tr>
+  </table>
+
+  <table class="slots">
+    <tr>
+      <th>食止め</th>
+      <td class="date">{{ s.stop_at | wareki }}</td>
+      <td class="meals">{{ circles(MEALS, stop_meal) }}</td>
+      <td class="mode">{{ circles(MODES, s.stop_mode) }}</td>
+    </tr>
+    <tr>
+      <th>再開</th>
+      <td class="date">{{ s.until_at | wareki if s.until_at else '' }}</td>
+      <td class="meals">{{ circles(MEALS, until_meal) }}</td>
+      <td class="mode"><span class="circ {{ 'on' if s.until_at }}">まで</span></td>
+    </tr>
+  </table>
+
+
+  <table class="remarks">
+    <tr>
+      <th>備考</th>
+      <td>
+        <div class="reason">理由：{{ s.reason }}</div>
+        {%- if s.remarks %}<div class="text">{{ s.remarks }}</div>{% endif %}
+      </td>
+    </tr>
+  </table>
+
+  {% if prev %}
+  {# 直前の値（編集で食止めの内容を変えたとき） #}
+  {% set p_until_meal = stop_meal_of(prev.until_at) if prev.stop_mode == 'から' else None %}
+  <div class="prev-caption">変更前（記録日時：{{ prev.recorded_at | wareki(true) }}）</div>
+  <table class="slots prev-slots">
+    <tr>
+      <th>食止め</th>
+      <td class="date">{{ prev.stop_at | wareki }}</td>
+      <td class="meals">{{ circles(MEALS, stop_meal_of(prev.stop_at)) }}</td>
+      <td class="mode">{{ circles(MODES, prev.stop_mode) }}</td>
+    </tr>
+    <tr>
+      <th>再開</th>
+      <td class="date">{{ prev.until_at | wareki if prev.until_at and prev.stop_mode == 'から' else '' }}</td>
+      <td class="meals">{{ circles(MEALS, p_until_meal) }}</td>
+      <td class="mode"><span class="circ {{ 'on' if prev.until_at and prev.stop_mode == 'から' }}">まで</span></td>
+    </tr>
+  </table>
+  <table class="remarks prev-remarks">
+    <tr>
+      <th>備考</th>
+      <td>
+        <div class="reason">理由：{{ prev.reason }}</div>
+        {%- if prev.remarks %}<div class="text">{{ prev.remarks }}</div>{% endif %}
+      </td>
+    </tr>
+  </table>
+  {% endif %}
+
+  <footer>印刷日時：{{ printed_at | wareki(true) }}</footer>
+</article>
+</body>
+</html>

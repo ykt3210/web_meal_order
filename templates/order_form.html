@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% macro radios(name, options, current) -%}
+  <div class="choices">
+  {% for v in options %}
+    <label><input type="radio" name="{{ name }}" value="{{ v }}" {{ 'checked' if current == v }} required> {{ v }}</label>
+  {% endfor %}
+  </div>
+{%- endmacro %}
+{% macro checks(name, options, current) -%}
+  <div class="choices">
+  {% for v in options %}
+    <label><input type="checkbox" name="{{ name }}" value="{{ v }}" {{ 'checked' if v in split_csv(current) }}> {{ v }}</label>
+  {% endfor %}
+  </div>
+{%- endmacro %}
+
+{% block content %}
+{% set editing = order and order.get('id') %}
+<h2>{{ '食事箋の編集' if editing else '食事箋の登録' }}</h2>
+
+<form method="post" class="order">
+  <fieldset>
+    <legend>利用者</legend>
+    <label class="row">名前
+      <select name="customer_id" id="customer" required>
+        <option value="">選択してください</option>
+        {% for c in customers %}
+          <option value="{{ c.id }}" {{ 'selected' if c.id == selected_id }}
+                  data-gender="{{ c.gender_label }}"
+                  data-birthday="{{ c.birthday | wareki }}"
+                  data-age="{{ c.age }}"
+                  data-care="{{ c.care_label }}">
+            {{ c.room_number ~ ' ' if c.room_number }}{{ c.name }}{{ '（退所）' if c.left }}
+          </option>
+        {% endfor %}
+      </select>
+    </label>
+    <dl class="profile" id="profile">
+      <dt>性別</dt><dd data-k="gender">—</dd>
+      <dt>生年月日</dt><dd data-k="birthday">—</dd>
+      <dt>年齢</dt><dd data-k="age">—</dd>
+      <dt>介護度</dt><dd data-k="care">—</dd>
+    </dl>
+  </fieldset>
+
+  <fieldset>
+    <legend>変更</legend>
+    <div class="row">変更日時
+      <div class="choices">
+        <strong class="wareki wareki-main" data-for="change-date"></strong>
+        <button type="button" class="small" data-picker="change-date" data-label="日時を変更">{{ '確定' if not order.get('change_input') else '日時を変更' }}</button>
+        <input type="datetime-local" name="change_date" id="change-date" value="{{ order.get('change_input') or '' }}"
+               step="60" required {{ 'hidden' if order.get('change_input') }}>
+      </div>
+    </div>
+    <div class="row">開始日
+      <div class="choices">
+        <strong class="wareki wareki-main" data-for="start-date"></strong>
+        <button type="button" class="small" data-picker="start-date" data-label="日付を変更">{{ '確定' if not order.get('start_day_input') else '日付を変更' }}</button>
+        <input type="date" name="start_date" id="start-date" value="{{ order.get('start_day_input') or '' }}"
+               required {{ 'hidden' if order.get('start_day_input') }}>
+      </div>
+    </div>
+    <div class="row">開始時間
+      <div class="choices">
+        {% for m in START_MEALS %}
+          <label><input type="radio" name="start_meal" value="{{ m }}" {{ 'checked' if order.get('start_meal') == m }} required> {{ m }}</label>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="row">変更理由 {{ radios('reason', REASONS, order.get('reason')) }}</div>
+  </fieldset>
+
+  <fieldset>
+    <legend>食事箋</legend>
+    <div class="row">食事形態 {{ radios('meal_form', MEAL_FORMS, order.get('meal_form')) }}</div>
+
+    {% set cur_staple = order.get('staple') %}
+    {% set amt = order.get('staple_amount') or '' %}
+    <div class="row">主食 {{ radios('staple', STAPLES, cur_staple) }}</div>
+    <div class="row">主食の量
+      <div class="choices">
+        {% set ns = namespace(free_val='') %}
+        {% for s in STAPLES %}
+          {% set grams = staple_opts.get(s, []) %}
+          {% set matched = namespace(v=false) %}
+          {% for gr in grams %}{% if cur_staple == s and amt == gr ~ 'g' %}{% set matched.v = true %}{% endif %}{% endfor %}
+          {% set is_free = cur_staple == s and amt and not matched.v %}
+          {% if is_free %}{% set ns.free_val = amt %}{% endif %}
+          <select name="staple_amount" data-staple="{{ s }}" class="amount" {{ 'hidden disabled' if cur_staple != s }}>
+            <option value="">{{ s }}の量を選択</option>
+            {% for gr in grams %}
+              <option value="{{ gr }}" {{ 'selected' if cur_staple == s and amt == gr ~ 'g' }}>{{ gr }}g</option>
+            {% endfor %}
+            <option value="{{ FREE }}" {{ 'selected' if is_free }}>自由記述</option>
+          </select>
+        {% endfor %}
+        {% if not cur_staple %}<span class="muted" id="amount-hint">先に主食を選んでください</span>{% endif %}
+        <input type="text" name="staple_amount_free" id="amount-free" value="{{ ns.free_val }}"
+               placeholder="例：120g、半量 など" maxlength="100" {{ 'hidden' if not ns.free_val }}>
+      </div>
+    </div>
+
+    <div class="row">副菜 {{ radios('side_dish', SIDE_DISHES, order.get('side_dish')) }}</div>
+    <div class="row">飲料 {{ radios('drinks', DRINKS, order.get('drinks')) }}</div>
+    <div class="row">おやつ {{ radios('snack', SNACKS, order.get('snack')) }}</div>
+    <div class="row">補助食品 {{ radios('supplements', SUPPLEMENTS, order.get('supplements')) }}</div>
+    <div class="row">とろみ {{ radios('thickness', THICKNESS, order.get('thickness')) }}</div>
+  </fieldset>
+
+  <fieldset>
+    <legend>その他</legend>
+    <label class="row block">禁忌<textarea name="contraindication" rows="3">{{ order.get('contraindication') or '' }}</textarea></label>
+    <label class="row block">備考<textarea name="remarks" rows="3">{{ order.get('remarks') or '' }}</textarea></label>
+  </fieldset>
+
+  <div class="submit">
+    <button class="primary" id="submit-btn">{{ '更新する' if editing else '登録する' }}</button>
+    <span class="muted" id="submit-hint" hidden>主食の量を選択または入力してください</span>
+    {% if selected_id %}<a href="{{ url_for('customer_detail', customer_id=selected_id) }}">キャンセル</a>{% endif %}
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // 利用者を選ぶと性別・生年月日・年齢・介護度を表示
+  const sel = document.getElementById('customer');
+  function showProfile() {
+    const opt = sel.selectedOptions[0];
+    for (const dd of document.querySelectorAll('#profile dd')) {
+      const v = opt && opt.dataset[dd.dataset.k];
+      dd.textContent = v ? (dd.dataset.k === 'age' ? v + '歳' : v) : '—';
+    }
+  }
+  sel.addEventListener('change', showProfile);
+  showProfile();
+
+  // 日付入力の横に和暦を表示
+  const eraFmt = new Intl.DateTimeFormat('ja-JP-u-ca-japanese', { era: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  document.querySelectorAll('.wareki').forEach(span => {
+    const input = document.getElementById(span.dataset.for);
+    const show = () => {
+      const v = input.value;
+      const main = span.classList.contains('wareki-main');
+      if (!v) { span.textContent = main ? '未入力' : ''; return; }
+      const [d, t] = v.split('T');
+      const [y, m, day] = d.split('-').map(Number);
+      const text = eraFmt.format(new Date(y, m - 1, day)) + (t ? ' ' + t : '');
+      span.textContent = main ? text : '（' + text + '）';
+    };
+    input.addEventListener('input', show);
+    input.addEventListener('change', show);
+    show();
+  });
+
+  // 変更日時・開始日は和暦で表示し、ボタンを押したときだけ入力欄（ピッカー）を出す
+  document.querySelectorAll('button[data-picker]').forEach(btn => {
+    const input = document.getElementById(btn.dataset.picker);
+    const open = () => {
+      input.hidden = false;
+      btn.textContent = '確定';
+      input.focus();
+      try { input.showPicker(); } catch (e) { /* 未対応ブラウザは入力欄のみ */ }
+    };
+    btn.addEventListener('click', () => {
+      if (input.hidden) { open(); return; }
+      if (!input.value) { input.focus(); return; }  // 空のままは閉じない
+      input.hidden = true;
+      btn.textContent = btn.dataset.label;
+    });
+    // 未入力のまま送信しようとしたら入力欄を開く
+    input.addEventListener('invalid', () => { if (input.hidden) open(); });
+  });
+
+  // 主食に合わせてグラム数の選択肢を切り替え、自由記述欄を出し入れ
+  const free = document.getElementById('amount-free');
+  const FREE = '{{ FREE }}';
+  function activeAmount() { return document.querySelector('select.amount:not([disabled])'); }
+  function syncFree() {
+    const a = activeAmount();
+    const on = a && a.value === FREE;
+    free.hidden = !on;
+    free.required = !!on;
+    updateSubmit();
+  }
+  // 主食の量が未選択・未記述のあいだは登録ボタンを押せなくする
+  const submitBtn = document.getElementById('submit-btn');
+  const submitHint = document.getElementById('submit-hint');
+  function updateSubmit() {
+    const a = activeAmount();
+    const ok = !!(a && a.value && (a.value !== FREE || free.value.trim()));
+    submitBtn.disabled = !ok;
+    submitHint.hidden = ok;
+  }
+  free.addEventListener('input', updateSubmit);
+  document.querySelectorAll('input[name=staple]').forEach(r => r.addEventListener('change', () => {
+    document.querySelectorAll('select.amount').forEach(s => {
+      const on = s.dataset.staple === r.value;
+      s.hidden = !on; s.disabled = !on; s.required = on;
+    });
+    const hint = document.getElementById('amount-hint');
+    if (hint) hint.remove();
+    syncFree();
+  }));
+  document.querySelectorAll('select.amount').forEach(s => s.addEventListener('change', syncFree));
+  { const a = activeAmount(); if (a) a.required = true; }
+  syncFree();
+</script>
+{% endblock %}

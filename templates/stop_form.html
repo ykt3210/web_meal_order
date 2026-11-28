@@ -1,0 +1,203 @@
+{% extends "base.html" %}
+{% macro meal_radios(name, current) -%}
+  {% for m in STOP_MEALS %}
+    <label><input type="radio" name="{{ name }}" value="{{ m }}" {{ 'checked' if current == m }}> {{ m }}</label>
+  {% endfor %}
+{%- endmacro %}
+
+{% block content %}
+<h2>{{ '食止めの編集' if s.id else '食止めの登録' }}</h2>
+
+<form method="post" class="order" id="stop-form">
+  <fieldset>
+    <legend>利用者</legend>
+    <dl class="profile">
+      <dt>名前</dt><dd>{{ customer.name }}</dd>
+      <dt>性別</dt><dd>{{ customer.gender_label }}</dd>
+      <dt>生年月日</dt><dd>{{ customer.birthday | wareki }}</dd>
+      <dt>年齢</dt><dd>{{ customer.age }}歳</dd>
+      <dt>居室</dt><dd>{{ customer.room_number or '—' }}</dd>
+    </dl>
+  </fieldset>
+
+  <fieldset>
+    <legend>食止め</legend>
+    <div class="row">記録日時
+      <div class="choices">
+        <strong class="wareki wareki-main" data-for="recorded-at"></strong>
+        <button type="button" class="small" data-picker="recorded-at" data-label="日時を変更">{{ '確定' if not s.recorded_input else '日時を変更' }}</button>
+        <input type="datetime-local" name="recorded_at" id="recorded-at" value="{{ s.recorded_input }}"
+               step="60" required {{ 'hidden' if s.recorded_input }}>
+      </div>
+    </div>
+
+    <div class="row">食止め日
+      <div class="choices">
+        <strong class="wareki wareki-main" data-for="stop-date"></strong>
+        <button type="button" class="small" data-picker="stop-date" data-label="日付を変更">{{ '確定' if not s.stop_date else '日付を変更' }}</button>
+        <input type="date" name="stop_date" id="stop-date" value="{{ s.stop_date }}" required {{ 'hidden' if s.stop_date }}>
+      </div>
+    </div>
+    <div class="row">食止め時間
+      <div class="choices">
+        {{ meal_radios('stop_meal', s.stop_meal) }}
+        <span class="sep">｜</span>
+        {% for m in STOP_MODES %}
+          <label><input type="radio" name="stop_mode" value="{{ m }}" {{ 'checked' if s.stop_mode == m }} required> {{ m }}</label>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="row until-row">終了日
+      <div class="choices">
+        <strong class="wareki wareki-main" data-for="until-date" data-empty="空白（未定）"></strong>
+        <button type="button" class="small" data-picker="until-date" data-label="日付を変更" data-empty-label="日付を選ぶ"
+                data-allow-empty>{{ '日付を変更' if s.until_date else '日付を選ぶ' }}</button>
+        <input type="date" name="until_date" id="until-date" value="{{ s.until_date }}" hidden>
+        <button type="button" class="small" id="until-clear">空白にする</button>
+      </div>
+    </div>
+    <div class="row until-row">終了時間
+      <div class="choices">
+        {{ meal_radios('until_meal', s.until_meal) }}
+        <span>まで</span>
+        <span class="muted" id="until-note"></span>
+      </div>
+    </div>
+
+    <div class="row">理由
+      <div class="choices">
+        {% for r in STOP_REASONS %}
+          <label><input type="radio" name="reason" value="{{ r }}" {{ 'checked' if s.reason == r }} required> {{ r }}</label>
+        {% endfor %}
+      </div>
+    </div>
+
+    <label class="row block">備考<textarea name="remarks" id="remarks" rows="3">{{ s.remarks }}</textarea></label>
+  </fieldset>
+
+  <div class="submit">
+    <button class="primary" id="submit">{{ '更新する' if s.id else '登録する' }}</button>
+    <a href="{{ url_for('customer_detail', customer_id=customer.id) }}">キャンセル</a>
+    <span class="muted" id="submit-note"></span>
+  </div>
+</form>
+{% endblock %}
+
+
+{% block scripts %}
+<script>
+  const form = document.getElementById('stop-form');
+  const untilDate = document.getElementById('until-date');
+  const untilMeals = [...form.querySelectorAll('input[name=until_meal]')];
+  const untilPicker = form.querySelector('button[data-picker=until-date]');
+  const clearBtn = document.getElementById('until-clear');
+  const remarks = document.getElementById('remarks');
+  const submit = document.getElementById('submit');
+  const OPTIONAL = {{ UNTIL_OPTIONAL_REASONS | tojson }};
+  const val = name => (form.querySelector(`input[name=${name}]:checked`) || {}).value || '';
+
+  // 日付は和暦で表示する
+  const eraFmt = new Intl.DateTimeFormat('ja-JP-u-ca-japanese', { era: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  function showWareki(span) {
+    const input = document.getElementById(span.dataset.for);
+    const v = input.value;
+    if (!v) { span.textContent = span.dataset.empty || '未入力'; return; }
+    const [d, t] = v.split('T');
+    const [y, m, day] = d.split('-').map(Number);
+    span.textContent = eraFmt.format(new Date(y, m - 1, day)) + (t ? ' ' + t : '');
+  }
+  document.querySelectorAll('.wareki').forEach(span => {
+    const input = document.getElementById(span.dataset.for);
+    input.addEventListener('input', () => showWareki(span));
+    input.addEventListener('change', () => showWareki(span));
+    showWareki(span);
+  });
+
+  // ボタンを押したときだけ入力欄（ピッカー）を出す
+  function labelOf(btn, input) {
+    return !input.value && btn.dataset.emptyLabel ? btn.dataset.emptyLabel : btn.dataset.label;
+  }
+  function closePicker(btn, input) {
+    input.hidden = true;
+    btn.textContent = labelOf(btn, input);
+  }
+  document.querySelectorAll('button[data-picker]').forEach(btn => {
+    const input = document.getElementById(btn.dataset.picker);
+    const open = () => {
+      input.hidden = false;
+      btn.textContent = '確定';
+      input.focus();
+      try { input.showPicker(); } catch (e) { /* 未対応ブラウザは入力欄のみ */ }
+    };
+    btn.addEventListener('click', () => {
+      if (input.hidden) { open(); return; }
+      if (!input.value && !('allowEmpty' in btn.dataset)) { input.focus(); return; }  // 空のままは閉じない
+      closePicker(btn, input);
+    });
+    // 未入力のまま送信しようとしたら入力欄を開く
+    input.addEventListener('invalid', () => { if (input.hidden) open(); });
+  });
+
+  function clearUntil() {
+    untilDate.value = '';
+    untilMeals.forEach(r => r.checked = false);
+    closePicker(untilPicker, untilDate);
+    showWareki(form.querySelector('.wareki[data-for=until-date]'));
+  }
+
+  const DEFAULT_MEAL = {{ STOP_DEFAULT_MEAL | tojson }};
+  function setDefaultUntilMeal() {
+    if (untilMeals.some(r => r.checked)) return;
+    const d = untilMeals.find(r => r.value === DEFAULT_MEAL);
+    if (d) d.checked = true;
+  }
+  // 終了日を選んだとき、終了時間が未選択なら昼にする
+  untilDate.addEventListener('change', () => { if (untilDate.value) setDefaultUntilMeal(); });
+
+  let wasKara = null;
+  function update() {
+    const mode = val('stop_mode'), reason = val('reason');
+    const kara = mode === 'から';
+    // 「まで」は「から」のときだけ入力できる。「のみ」・未選択なら空（未選択）にする
+    if (!kara) clearUntil();
+    // 入力できるようになったら、終了時間の初期値は昼
+    else if (wasKara !== true) setDefaultUntilMeal();
+    wasKara = kara;
+    [untilDate, ...untilMeals, untilPicker, clearBtn].forEach(i => i.disabled = !kara);
+    document.querySelectorAll('.until-row').forEach(r => r.classList.toggle('disabled', !kara));
+
+    // 「から」で入院以外は「まで」が必要
+    const need = kara && !OPTIONAL.includes(reason);
+    untilDate.required = need;
+    untilMeals.forEach(r => r.required = need);
+    document.getElementById('until-note').textContent =
+      !mode ? '' : !kara ? '「のみ」のときは入力できません' : need ? '' : '入院のときは空白でも登録できます';
+
+    // 「その他」は備考が必要
+    const needRemarks = reason === 'その他' && !remarks.value.trim();
+    submit.disabled = needRemarks;
+    document.getElementById('submit-note').textContent = needRemarks ? '理由が「その他」のときは備考を入力してください' : '';
+  }
+
+  clearBtn.addEventListener('click', () => { clearUntil(); update(); });
+  // 外出・受診は「のみ」だけ（「から」は選べない）。そのほかの理由を選んだら「から」にする
+  const ONLY = {{ ONLY_REASONS | tojson }};
+  const karaRadio = form.querySelector('input[name=stop_mode][value="から"]');
+  const nomiRadio = form.querySelector('input[name=stop_mode][value="のみ"]');
+  function lockMode() {
+    const only = ONLY.includes(val('reason'));
+    karaRadio.disabled = only;
+    karaRadio.closest('label').classList.toggle('disabled', only);
+    if (only) nomiRadio.checked = true;
+  }
+  form.querySelectorAll('input[name=reason]').forEach(r => r.addEventListener('change', () => {
+    (ONLY.includes(r.value) ? nomiRadio : karaRadio).checked = true;
+    lockMode();
+  }));
+  form.querySelectorAll('input[name=stop_mode], input[name=reason]').forEach(r => r.addEventListener('change', update));
+  remarks.addEventListener('input', update);
+  lockMode();
+  update();
+</script>
+{% endblock %}

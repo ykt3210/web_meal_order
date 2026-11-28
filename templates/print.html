@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>食事箋 {{ customer.name }} {{ o.start_date | wareki }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='print.css') }}">
+</head>
+<body>
+{# 選択肢を並べ、選ばれたものを ■、それ以外を □ で示す #}
+{% macro opts(options, selected) -%}
+  {% for v in options %}<span class="opt {{ 'on' if v == selected }}">{{ '■' if v == selected else '□' }} {{ v }}</span>{% endfor %}
+{%- endmacro %}
+
+<div class="toolbar no-print">
+  <a href="{{ url_for('customer_detail', customer_id=customer.id) }}">← {{ customer.name }} さんの画面に戻る</a>
+  <span class="muted push-right">用紙：A4 縦</span>
+  <button onclick="window.print()" class="primary">印刷する</button>
+</div>
+
+<article class="sheet">
+  <header>
+    <h1>食　事　箋<span class="facility">（サ高住・看多機）</span></h1>
+    <table class="stamps">
+      <tr><th>栄養士</th><th>記入者</th></tr>
+      <tr><td></td><td></td></tr>
+    </table>
+  </header>
+
+  <table class="info">
+    <tr>
+      <th>変更日時</th><td colspan="5">{{ o.change_date | wareki(true) }}</td>
+    </tr>
+    <tr>
+      <th>氏名</th><td class="name" colspan="3">{{ customer.name }}</td>
+      <th>居室</th><td>{{ customer.room_number or '' }}</td>
+    </tr>
+    <tr>
+      <th>性別</th><td>{{ customer.gender_label }}</td>
+      <th>生年月日</th><td>{{ customer.birthday | wareki }}</td>
+      <th>年齢</th><td>{{ age_at_start }}歳</td>
+    </tr>
+    <tr>
+      <th>介護度</th><td colspan="5">{{ customer.care_label }}</td>
+    </tr>
+    <tr>
+      <th>開始日</th><td colspan="5" class="em">{{ o.start_date | wareki }}　{{ opts(['朝', '昼', '夕'], start_meal) }}　から</td>
+    </tr>
+    <tr>
+      <th>変更理由</th><td colspan="5">{{ opts(REASONS, o.reason) }}</td>
+    </tr>
+  </table>
+
+  <table class="body">
+    <tr><th>食事形態</th><td>{{ opts(MEAL_FORMS, o.meal_form) }}</td></tr>
+    <tr>
+      <th>主食</th>
+      <td>{{ opts(STAPLES, o.staple) }}<span class="amount">量：<strong>{{ o.staple_amount }}</strong></span></td>
+    </tr>
+    <tr><th>副菜</th><td>{{ opts(SIDE_DISHES, o.side_dish) }}</td></tr>
+    <tr><th>飲料</th><td>{{ opts(DRINKS, o.drinks) }}</td></tr>
+    <tr><th>おやつ</th><td>{{ opts(SNACKS, o.snack) }}</td></tr>
+    <tr><th>補助食品</th><td>{{ opts(SUPPLEMENTS, o.supplements) }}</td></tr>
+    <tr><th>とろみ</th><td>{{ opts(THICKNESS, o.thickness) }}</td></tr>
+    <tr><th>禁忌</th><td class="free">{{ o.contraindication or '' }}</td></tr>
+    <tr><th>備考</th><td class="free">{{ o.remarks or '' }}</td></tr>
+  </table>
+
+  <footer>印刷日時：{{ printed_at | wareki(true) }}</footer>
+</article>
+</body>
+</html>

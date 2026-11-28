@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% macro pin(name, label, autofocus=false) -%}
+  <label class="pin">{{ label }}
+    <input type="password" name="{{ name }}" inputmode="numeric" pattern="\d{4}" minlength="4" maxlength="4"
+           autocomplete="off" required title="数字4桁" {{ 'autofocus' if autofocus }}>
+  </label>
+{%- endmacro %}
+
+{% block content %}
+<h2>設定</h2>
+
+<h3>主食のグラム数</h3>
+<p class="hint">食事箋の登録画面に出る、主食ごとのグラム数の選択肢です。変更しても登録済みの記録は変わりません。</p>
+
+{% if unlocked %}
+  <div class="lockbar unlocked">
+    <span>🔓 変更できます（{{ unlocked_until.strftime('%H:%M') }} まで）</span>
+    <form method="post" action="{{ url_for('gram_lock') }}"><button class="small">ロックする</button></form>
+  </div>
+{% else %}
+  <form method="post" action="{{ url_for('gram_unlock') }}" class="lockbar">
+    <span>🔒 変更するにはパスワード（数字4桁）を入力してください</span>
+    {{ pin('password', '', autofocus=true) }}
+    <button class="primary">解除</button>
+  </form>
+{% endif %}
+
+<form method="post" action="{{ url_for('gram_save') }}">
+  <table>
+    <thead><tr><th>主食</th>{% for i in range(4) %}<th>選択肢{{ i + 1 }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for s in STAPLES %}
+      {% set grams = staple_opts.get(s, []) %}
+      <tr>
+        <td>{{ s }}</td>
+        {% for i in range(4) %}
+          <td><input type="number" name="{{ s }}_{{ i }}" value="{{ grams[i] if i < grams|length else '' }}"
+                     min="1" max="2000" required class="gram" {{ 'disabled' if not unlocked }}> g</td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if unlocked %}<div class="submit"><button class="primary">保存する</button></div>{% endif %}
+</form>
+
+<h3>パスワードの変更</h3>
+<form method="post" action="{{ url_for('password_change') }}" class="pwform">
+  {{ pin('old_password', '前のパスワード') }}
+  {{ pin('new_password', '新しいパスワード') }}
+  {{ pin('new_password_confirm', '新しいパスワード（確認）') }}
+  <button class="primary">変更する</button>
+</form>
+<p class="hint">パスワードは数字4桁です。初期値は 0000 です。</p>
+{% endblock %}

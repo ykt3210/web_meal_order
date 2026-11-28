@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <h2>食止め（{{ month_label }}）</h2>
+  <div class="pager">
+    <a href="{{ url_for('index', year=prev.year, month=prev.month) }}">◀ 前月</a>
+    {% if not is_this_month %}<a href="{{ url_for('index') }}">今月</a>{% endif %}
+    <a href="{{ url_for('index', year=next.year, month=next.month) }}">翌月 ▶</a>
+  </div>
+</div>
+
+{% set badges = {'active': '食止め中', 'future': '予定', 'past': '終了'} %}
+<table class="stops">
+  <thead>
+    <tr><th></th><th>部屋番号</th><th>名前</th><th>理由</th><th>食止め</th><th>まで</th></tr>
+  </thead>
+  <tbody>
+  {% for s in stops %}
+    <tr class="{{ 'inactive' if s.status == 'past' }}">
+      <td><span class="badge stop-{{ s.status }}">{{ badges[s.status] }}</span></td>
+      <td class="num">{{ s.room_number or '' }}</td>
+      <td class="left"><a href="{{ url_for('customer_detail', customer_id=s.customer_id) }}">{{ s.name or '（不明）' }}</a></td>
+      <td>{{ s.reason }}</td>
+      <td class="left">{{ s.stop_at | stop_slot }}{{ s.stop_mode }}</td>
+      <td class="left">
+        {% if s.stop_mode == 'のみ' %}<span class="muted">—</span>
+        {% elif s.until_at %}{{ s.until_at | stop_slot }}まで
+        {% else %}<span class="muted">未定</span>{% endif %}
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6" class="muted">この月の食止めはありません</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
