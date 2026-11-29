@@ -11,14 +11,22 @@ import pymysql
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
+<<<<<<< HEAD
 
+=======
+>>>>>>> d6d8b29 (PipfileとPipfile.lockにgunicornを追加し、config.pyのDB_HOSTをlocalhostに変更)
 import config
 import customer_import
 
 app = Flask(__name__)
+<<<<<<< HEAD
 app.config["SECRET_KEY"] = config.SECRET_KEY
 app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024  # PDF の取り込み用（30MB まで）
 app.wsgi_app = ProxyFix(app.wsgi_app,x_for=1, x_proto=1, x_host=1, x_prefix=1)
+=======
+    app.config["SECRET_KEY"] = config.SECRET_KEY
+    app.wsgi_app = ProxyFix(app.wsgi_app,x_for=1, x_proto=1, x_host=1, x_prefix=1)
+>>>>>>> d6d8b29 (PipfileとPipfile.lockにgunicornを追加し、config.pyのDB_HOSTをlocalhostに変更)
 
 # ---------- 選択肢 ----------
 REASONS = ["食事形態変更", "退院", "入居"]

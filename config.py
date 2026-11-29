@@ -1,7 +1,7 @@
 """接続設定。環境変数があればそちらを優先する。"""
 import os
 
-DB_HOST = os.environ.get("MEAL_DB_HOST", "10.10.10.5")
+DB_HOST = os.environ.get("MEAL_DB_HOST", "localhost")
 DB_PORT = int(os.environ.get("MEAL_DB_PORT", "3306"))
 DB_USER = os.environ.get("MEAL_DB_USER", "user1")
 DB_PASSWORD = os.environ.get("MEAL_DB_PASSWORD", "3210")
