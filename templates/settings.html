@@ -22,7 +22,7 @@
 {% endif %}
 
 <h3>主食のグラム数</h3>
-<p class="hint">食事箋の登録画面に出る、主食ごとのグラム数の選択肢です。変更しても登録済みの記録は変わりません。</p>
+<p class="hint">食事箋の登録画面に出る、主食ごとのグラム数の選択肢です。選択肢4は空欄または 0 にすると表示しません。変更しても登録済みの記録は変わりません。</p>
 
 <form method="post" action="{{ url_for('gram_save') }}">
   <table>
@@ -33,8 +33,11 @@
       <tr>
         <td>{{ s }}</td>
         {% for i in range(4) %}
-          <td><input type="number" name="{{ s }}_{{ i }}" value="{{ grams[i] if i < grams|length else '' }}"
-                     min="1" max="2000" required class="gram" {{ 'disabled' if not unlocked }}> g</td>
+          {% set optional = i == OPTIONAL_GRAM_INDEX %}
+          <td><input type="number" name="{{ s }}_{{ i }}"
+                     value="{{ grams[i] if i < grams|length and grams[i] is not none else '' }}"
+                     min="{{ 0 if optional else 1 }}" max="2000" {{ '' if optional else 'required' }}
+                     {{ 'placeholder=なし' if optional }} class="gram" {{ 'disabled' if not unlocked }}> g</td>
         {% endfor %}
       </tr>
     {% endfor %}
@@ -47,13 +50,9 @@
 <p class="hint">介護ソフトの PDF から利用者（claim_db.customers）を更新します。利用者番号と名前が同じ人は介護度・居室・入居日・退去日などを更新し、いない人は追加します。web_report の利用者取り込みと同じ処理です。</p>
 <form method="post" action="{{ url_for('customer_import_pdf') }}" enctype="multipart/form-data" class="import-box">
   <fieldset {{ 'disabled' if not unlocked }}>
-    <label class="row">サ高住（必須）
+    <label class="row">サ高住の入退者一覧
       <span><input type="file" name="sakou" accept=".pdf,application/pdf" required>
       <small class="muted">帳票出力 → 利用者関係帳票 → 入退者一覧</small></span>
-    </label>
-    <label class="row">看多機（任意）
-      <span><input type="file" name="kantaki" accept=".pdf,application/pdf">
-      <small class="muted">帳票出力 → 利用者関係帳票 → 利用者一覧（看多機の利用開始・終了を更新）</small></span>
     </label>
     {% if unlocked %}<div class="submit right"><button class="primary">取り込む</button></div>{% endif %}
   </fieldset>

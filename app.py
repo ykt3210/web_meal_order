@@ -11,22 +11,13 @@ import pymysql
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
-<<<<<<< HEAD
-
-=======
->>>>>>> d6d8b29 (PipfileとPipfile.lockにgunicornを追加し、config.pyのDB_HOSTをlocalhostに変更)
 import config
 import customer_import
 
 app = Flask(__name__)
-<<<<<<< HEAD
 app.config["SECRET_KEY"] = config.SECRET_KEY
 app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024  # PDF の取り込み用（30MB まで）
 app.wsgi_app = ProxyFix(app.wsgi_app,x_for=1, x_proto=1, x_host=1, x_prefix=1)
-=======
-    app.config["SECRET_KEY"] = config.SECRET_KEY
-    app.wsgi_app = ProxyFix(app.wsgi_app,x_for=1, x_proto=1, x_host=1, x_prefix=1)
->>>>>>> d6d8b29 (PipfileとPipfile.lockにgunicornを追加し、config.pyのDB_HOSTをlocalhostに変更)
 
 # ---------- 選択肢 ----------
 REASONS = ["食事形態変更", "退院", "入居"]
@@ -49,6 +40,7 @@ DEFAULT_GRAMS = {
     "二炊き": [100, 150, 180, 200],
     "お粥": [150, 200, 250, 300],
 }
+OPTIONAL_GRAM_INDEX = 3  # 主食のグラム数の4番目は空欄（選択肢なし）を許可
 FREE = "__free__"  # 主食量で「自由記述」を選んだときの値
 
 # 開始日の食事区分。開始日時の時刻で区別して保存する
@@ -153,7 +145,7 @@ def init_db():
                     id INT AUTO_INCREMENT PRIMARY KEY,
                     staple VARCHAR(20) NOT NULL,
                     sort_order INT NOT NULL,
-                    grams INT NOT NULL,
+                    grams INT NULL COMMENT 'NULL は選択肢なし（4番目のみ）',
                     UNIQUE KEY uq_staple_order (staple, sort_order)
                 ) DEFAULT CHARSET=utf8mb4
                 """
@@ -265,6 +257,17 @@ def init_db():
                     "ALTER TABLE meal_stops ADD COLUMN prev_remarks TEXT NULL "
                     "COMMENT '変更前の備考' AFTER prev_reason"
                 )
+            # 4番目の選択肢は空欄（NULL）を許可する
+            cur.execute(
+                "SELECT is_nullable AS n FROM information_schema.columns "
+                "WHERE table_schema=%s AND table_name='meal_staple_options' AND column_name='grams'",
+                (config.MEAL_DB,),
+            )
+            if cur.fetchone()["n"] == "NO":
+                cur.execute(
+                    "ALTER TABLE meal_staple_options MODIFY grams INT NULL "
+                    "COMMENT 'NULL は選択肢なし（4番目のみ）'"
+                )
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS meal_settings (
@@ -303,7 +306,10 @@ def decorate(c):
         c["gender_label"] = config.GENDER_LABELS.get(c["gender"], "不明")
         c["care_label"] = config.CARE_RANK_LABELS.get(c["care_rank"], "—")
         c["age"] = calc_age(c["birthday"])
-        c["left"] = bool(c["end_date"] and c["end_date"] < date.today())
+        end = c["end_date"]
+        if isinstance(end, datetime):  # DATETIME 型の列にも対応
+            end = end.date()
+        c["left"] = bool(end and end < date.today())
     return c
 
 
@@ -415,18 +421,15 @@ def customer_import_pdf():
         flash("パスワードを入力してから取り込んでください", "error")
         return redirect(url_for("gram_settings"))
     sakou = request.files.get("sakou")
-    kantaki = request.files.get("kantaki")
     if not sakou or not sakou.filename:
         flash("サ高住の入退者一覧（PDF）を選んでください", "error")
         return redirect(url_for("gram_settings"))
-    files = [f for f in (sakou, kantaki) if f and f.filename]
-    if any(not f.filename.lower().endswith(".pdf") for f in files):
+    if not sakou.filename.lower().endswith(".pdf"):
         flash("PDF ファイルを選んでください", "error")
         return redirect(url_for("gram_settings"))
 
     try:
-        kantaki_data = customer_import.read_kantaki(io.BytesIO(kantaki.read())) if kantaki and kantaki.filename else None
-        last_date, customers = customer_import.read_sakou(io.BytesIO(sakou.read()), kantaki_data)
+        last_date, customers = customer_import.read_sakou(io.BytesIO(sakou.read()))
     except customer_import.ImportError_ as e:
         flash(str(e), "error")
         return redirect(url_for("gram_settings"))
@@ -438,7 +441,7 @@ def customer_import_pdf():
     db = get_db()
     try:
         with db.cursor() as cur:
-            result = customer_import.apply(cur, CUSTOMER_TABLE, customers, with_kantaki=kantaki_data is not None)
+            result = customer_import.apply(cur, CUSTOMER_TABLE, customers)
         db.commit()
     except Exception:
         db.rollback()
@@ -448,8 +451,6 @@ def customer_import_pdf():
 
     msg = (f"{wareki(last_date).rsplit('月', 1)[0]}月の入退者一覧から {len(customers)} 人を読み取りました："
            f"追加 {len(result['added'])} 人・更新 {len(result['updated'])} 人・変更なし {result['same']} 人")
-    if kantaki_data is None:
-        msg += "（看多機の利用者一覧なし：看多機の開始・終了は変更していません）"
     flash(msg)
     if result["added"]:
         flash("追加：" + "、".join(result["added"]))
@@ -482,7 +483,7 @@ def form_context(order, customer_id=None):
         order=order,
         customers=get_customers(include_left=True),
         selected_id=customer_id,
-        staple_opts=staple_options(),
+        staple_opts={s: [g for g in grams if g] for s, grams in staple_options().items()},
         START_MEALS=list(START_MEALS), start_meal_of=start_meal_of,
         REASONS=REASONS, MEAL_FORMS=MEAL_FORMS, STAPLES=STAPLES, SIDE_DISHES=SIDE_DISHES,
         DRINKS=DRINKS, SNACKS=SNACKS, SUPPLEMENTS=SUPPLEMENTS, THICKNESS=THICKNESS,
@@ -961,6 +962,7 @@ def gram_settings():
     until = session.get("grams_unlocked_until") if grams_unlocked() else None
     return render_template(
         "settings.html", staple_opts=staple_options(), STAPLES=STAPLES,
+        OPTIONAL_GRAM_INDEX=OPTIONAL_GRAM_INDEX,
         unlocked=bool(until), unlocked_until=until and datetime.fromisoformat(until),
     )
 
@@ -992,9 +994,14 @@ def gram_save():
     values = {}
     for s in STAPLES:
         for i in range(4):
-            v = request.form.get(f"{s}_{i}", type=int)
+            raw = request.form.get(f"{s}_{i}", "").strip()
+            v = int(raw) if raw.isdigit() else None
+            if i == OPTIONAL_GRAM_INDEX and (raw == "" or v == 0):
+                values[(s, i)] = None  # 4番目は空欄・0 なら選択肢なし
+                continue
             if v is None or not 1 <= v <= 2000:
-                flash(f"{s}の{i + 1}番目に 1〜2000 の数値を入力してください", "error")
+                hint = "（空欄または 0 で選択肢なし）" if i == OPTIONAL_GRAM_INDEX else ""
+                flash(f"{s}の{i + 1}番目に 1〜2000 の数値を入力してください{hint}", "error")
                 return redirect(url_for("gram_settings"))
             values[(s, i)] = v
     for (s, i), v in values.items():

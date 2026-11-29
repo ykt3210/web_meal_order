@@ -2,11 +2,10 @@
 
 web_report（report_service/models/customer_model.py）と同じ読み取り方をする。
   サ高住: 帳票出力 -> 利用者関係帳票 -> 入退者一覧
-  看多機: 帳票出力 -> 利用者関係帳票 -> 利用者一覧（任意。看多機の利用開始・終了に使う）
 """
 import re
 import unicodedata
-from datetime import date
+from datetime import date, datetime
 from itertools import batched
 
 import pdfplumber
@@ -60,44 +59,12 @@ def western_day(value):
     return None
 
 
-def slash_date(text):
-    """R7/2/1 形式（元号省略時は令和）"""
-    m = re.search(r"([MTSHR])?\s*(\d+)/(\d+)/(\d+)", (text or "").upper())
-    if not m:
-        return None
-    era, y, mo, d = m.groups()
-    return date(ERA_MAP[era or "R"] + int(y), int(mo), int(d))
-
-
-def in_out(text):
-    """「R7/2/1～R7/3/31」を (開始, 終了) に"""
-    if not text:
-        return None, None
-    parts = re.split(r"[～〜~]", text, maxsplit=1)
-    return slash_date(parts[0]), slash_date(parts[1] if len(parts) > 1 else "")
-
-
 # ---------- PDF の読み取り ----------
-def read_kantaki(stream):
-    """看多機の利用者一覧 → {名前: (利用開始, 利用終了)}"""
-    result = {}
-    with pdfplumber.open(stream) as pdf:
-        for page in pdf.pages:
-            tables = page.extract_tables()
-            if not tables:
-                continue
-            for row in tables[0][1:]:
-                if len(row) > 12 and row[1]:
-                    result[row[1]] = in_out(row[12])
-    return result
-
-
-def read_sakou(stream, kantaki=None):
+def read_sakou(stream):
     """サ高住の入退者一覧 → (対象月の末日, [利用者の dict, ...])
 
     対象月に在籍していた人だけを返す（入居日が月末以前で、退去日がないか月初以降）。
     """
-    kantaki = kantaki or {}
     customers = []
     with pdfplumber.open(stream) as pdf:
         text = pdf.pages[0].extract_text() or ""
@@ -130,42 +97,47 @@ def read_sakou(stream, kantaki=None):
                         start_date=start,
                         end_date=end,
                     )
-                    if c["name"] in kantaki:
-                        c["service_start_at"], c["service_end_at"] = kantaki[c["name"]]
                     customers.append(c)
                 i += 1
     return last_date, customers
 
 
 # ---------- DB の更新 ----------
-UPDATE_FIELDS = ["index", "care_rank", "room_number", "start_date", "end_date"]
-SERVICE_FIELDS = ["service_start_at", "service_end_at"]
+UPDATE_FIELDS = ["care_rank", "room_number", "start_date", "end_date"]
 LABELS = {
     "care_rank": "介護度", "room_number": "居室", "start_date": "入居日", "end_date": "退去日",
-    "service_start_at": "看多機開始", "service_end_at": "看多機終了",
 }
 
 
-def apply(cur, table, customers, with_kantaki):
+def same_value(a, b):
+    """DB の DATETIME と PDF の date を日付として比べる"""
+    if isinstance(a, datetime):
+        a = a.date()
+    if isinstance(b, datetime):
+        b = b.date()
+    return a == b
+
+
+def apply(cur, table, customers):
     """利用者番号と名前が同じ人は更新、いなければ追加する。
 
     戻り値: {"added": [名前], "updated": [(名前, [変わった項目])], "same": 件数}
     """
-    fields = UPDATE_FIELDS + (SERVICE_FIELDS if with_kantaki else [])
+    fields = UPDATE_FIELDS
     result = {"added": [], "updated": [], "same": 0}
     for c in customers:
         cur.execute(f"SELECT * FROM {table} WHERE number=%s AND name=%s LIMIT 1", (c["number"], c["name"]))
         row = cur.fetchone()
         if row:
-            changed = [k for k in fields if row.get(k) != c.get(k)]
+            changed = [k for k in fields if not same_value(row.get(k), c.get(k))]
             if changed:
                 sets = ", ".join(f"`{k}`=%s" for k in fields)
                 cur.execute(f"UPDATE {table} SET {sets} WHERE id=%s", [c.get(k) for k in fields] + [row["id"]])
-                result["updated"].append((c["name"], [LABELS[k] for k in changed if k in LABELS]))
+                result["updated"].append((c["name"], [LABELS[k] for k in changed]))
             else:
                 result["same"] += 1
         else:
-            cols = ["number", "name", "gender", "birthday"] + UPDATE_FIELDS + SERVICE_FIELDS
+            cols = ["number", "name", "gender", "birthday"] + UPDATE_FIELDS
             cur.execute(
                 f"INSERT INTO {table} ({', '.join(f'`{k}`' for k in cols)}) VALUES ({', '.join(['%s'] * len(cols))})",
                 [c.get(k) for k in cols],
