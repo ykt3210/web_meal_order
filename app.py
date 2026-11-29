@@ -1,19 +1,24 @@
 """食事箋管理アプリ (Flask + MySQL)
 
-利用者は claim_db.customers から読み取り、食事箋は同じ claim_db の
-meal_orders / meal_staple_options テーブルに保存する。
+利用者は claim_db.customers から読み取り（利用者一覧で PDF から更新もできる）、
+食事箋は同じ claim_db の meal_orders / meal_stops などのテーブルに保存する。
 """
+import io
 import re
 from datetime import date, datetime, time, timedelta
 
 import pymysql
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 import config
+import customer_import
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = config.SECRET_KEY
+app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024  # PDF の取り込み用（30MB まで）
+app.wsgi_app = ProxyFix(app.wsgi_app,x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
 # ---------- 選択肢 ----------
 REASONS = ["食事形態変更", "退院", "入居"]
@@ -393,6 +398,56 @@ def customer_list():
         "customers.html", customers=customers, current=current, stops=stops,
         include_left=include_left,
     )
+
+
+@app.post("/customers/import")
+def customer_import_pdf():
+    """介護ソフトの PDF から利用者（claim_db.customers）を更新する（web_report と同じ処理）"""
+    if not grams_unlocked():
+        flash("パスワードを入力してから取り込んでください", "error")
+        return redirect(url_for("gram_settings"))
+    sakou = request.files.get("sakou")
+    kantaki = request.files.get("kantaki")
+    if not sakou or not sakou.filename:
+        flash("サ高住の入退者一覧（PDF）を選んでください", "error")
+        return redirect(url_for("gram_settings"))
+    files = [f for f in (sakou, kantaki) if f and f.filename]
+    if any(not f.filename.lower().endswith(".pdf") for f in files):
+        flash("PDF ファイルを選んでください", "error")
+        return redirect(url_for("gram_settings"))
+
+    try:
+        kantaki_data = customer_import.read_kantaki(io.BytesIO(kantaki.read())) if kantaki and kantaki.filename else None
+        last_date, customers = customer_import.read_sakou(io.BytesIO(sakou.read()), kantaki_data)
+    except customer_import.ImportError_ as e:
+        flash(str(e), "error")
+        return redirect(url_for("gram_settings"))
+    except Exception as e:  # PDF が壊れている・別の帳票など
+        app.logger.exception("customer import failed")
+        flash(f"PDF を読み取れませんでした（{type(e).__name__}）。帳票の種類を確認してください", "error")
+        return redirect(url_for("gram_settings"))
+
+    db = get_db()
+    try:
+        with db.cursor() as cur:
+            result = customer_import.apply(cur, CUSTOMER_TABLE, customers, with_kantaki=kantaki_data is not None)
+        db.commit()
+    except Exception:
+        db.rollback()
+        app.logger.exception("customer import db update failed")
+        flash("利用者の更新に失敗しました。何も変更していません", "error")
+        return redirect(url_for("gram_settings"))
+
+    msg = (f"{wareki(last_date).rsplit('月', 1)[0]}月の入退者一覧から {len(customers)} 人を読み取りました："
+           f"追加 {len(result['added'])} 人・更新 {len(result['updated'])} 人・変更なし {result['same']} 人")
+    if kantaki_data is None:
+        msg += "（看多機の利用者一覧なし：看多機の開始・終了は変更していません）"
+    flash(msg)
+    if result["added"]:
+        flash("追加：" + "、".join(result["added"]))
+    if result["updated"]:
+        flash("更新：" + "、".join(f"{n}（{'・'.join(ch) or '並び順'}）" for n, ch in result["updated"]))
+    return redirect(url_for("gram_settings"))
 
 
 @app.route("/customers/<int:customer_id>")

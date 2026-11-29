@@ -8,10 +8,6 @@
 
 {% block content %}
 <h2>設定</h2>
-
-<h3>主食のグラム数</h3>
-<p class="hint">食事箋の登録画面に出る、主食ごとのグラム数の選択肢です。変更しても登録済みの記録は変わりません。</p>
-
 {% if unlocked %}
   <div class="lockbar unlocked">
     <span>🔓 変更できます（{{ unlocked_until.strftime('%H:%M') }} まで）</span>
@@ -19,11 +15,14 @@
   </div>
 {% else %}
   <form method="post" action="{{ url_for('gram_unlock') }}" class="lockbar">
-    <span>🔒 変更するにはパスワード（数字4桁）を入力してください</span>
+    <span>🔒 設定を変更するにはパスワード（数字4桁）を入力してください</span>
     {{ pin('password', '', autofocus=true) }}
     <button class="primary">解除</button>
   </form>
 {% endif %}
+
+<h3>主食のグラム数</h3>
+<p class="hint">食事箋の登録画面に出る、主食ごとのグラム数の選択肢です。変更しても登録済みの記録は変わりません。</p>
 
 <form method="post" action="{{ url_for('gram_save') }}">
   <table>
@@ -41,7 +40,23 @@
     {% endfor %}
     </tbody>
   </table>
-  {% if unlocked %}<div class="submit"><button class="primary">保存する</button></div>{% endif %}
+  {% if unlocked %}<div class="submit right"><button class="primary">保存する</button></div>{% endif %}
+</form>
+
+<h3>利用者データの取り込み</h3>
+<p class="hint">介護ソフトの PDF から利用者（claim_db.customers）を更新します。利用者番号と名前が同じ人は介護度・居室・入居日・退去日などを更新し、いない人は追加します。web_report の利用者取り込みと同じ処理です。</p>
+<form method="post" action="{{ url_for('customer_import_pdf') }}" enctype="multipart/form-data" class="import-box">
+  <fieldset {{ 'disabled' if not unlocked }}>
+    <label class="row">サ高住（必須）
+      <span><input type="file" name="sakou" accept=".pdf,application/pdf" required>
+      <small class="muted">帳票出力 → 利用者関係帳票 → 入退者一覧</small></span>
+    </label>
+    <label class="row">看多機（任意）
+      <span><input type="file" name="kantaki" accept=".pdf,application/pdf">
+      <small class="muted">帳票出力 → 利用者関係帳票 → 利用者一覧（看多機の利用開始・終了を更新）</small></span>
+    </label>
+    {% if unlocked %}<div class="submit right"><button class="primary">取り込む</button></div>{% endif %}
+  </fieldset>
 </form>
 
 <h3>パスワードの変更</h3>
