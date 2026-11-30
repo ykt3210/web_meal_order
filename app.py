@@ -23,7 +23,7 @@ app.wsgi_app = ProxyFix(app.wsgi_app,x_for=1, x_proto=1, x_host=1, x_prefix=1)
 REASONS = ["食事形態変更", "退院", "入居"]
 MEAL_FORMS = ["普通", "減塩食", "ハーフ食"]
 STAPLES = ["米飯", "二炊き", "お粥"]
-SIDE_DISHES = ["形", "一口大", "刻み", "粗刻み", "ソフト食"]
+SIDE_DISHES = ["形", "一口大", "粗刻み", "刻み", "ソフト食"]
 DRINKS = ["牛乳", "ヤクルト"]
 SNACKS = ["普通", "ソフト"]
 SUPPLEMENTS = ["なし", "飲料", "ゼリー"]
