@@ -130,3 +130,17 @@ label.disabled { color: #bbb; }
 .import-box input[type=file]::file-selector-button { font: inherit; font-size: 1.05rem; padding: 8px 18px; margin-right: 12px; border: 1px solid #2f6f4f; border-radius: 6px; background: #fff; color: #2f6f4f; cursor: pointer; }
 .import-box input[type=file]::file-selector-button:hover { background: #eef2f0; }
 .import-box fieldset:disabled input[type=file]::file-selector-button { cursor: not-allowed; }
+
+/* ---- トグル（キャンセル料発生など） ---- */
+.choices label.toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.toggle .switch {
+  position: relative; width: 34px; height: 18px; border-radius: 9px;
+  background: #ccc; transition: background .15s; flex: none;
+}
+.toggle .switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+  border-radius: 50%; background: #fff; transition: transform .15s;
+}
+.toggle input:checked + .switch { background: #fff; }
+.toggle input:checked + .switch::after { background: #e46c0a; transform: translateX(16px); }
+.cancel-fee { color: #c0392b; font-weight: bold; }

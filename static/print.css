@@ -88,3 +88,4 @@ footer { margin-top: 4mm; text-align: right; font-size: 9pt; color: #333; }
 .stop-sheet .prev-slots .circ.on { border-style: dashed; }
 .stop-sheet .prev-remarks th { height: 30mm; }
 .stop-sheet .prev-remarks td { color: #333; }
+.stop-sheet .remarks .cancel-fee { font-weight: bold; }

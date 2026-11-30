@@ -62,6 +62,7 @@
       <th>備考</th>
       <td>
         <div class="reason">理由：{{ s.reason }}</div>
+        {%- if s.cancel_fee %}<div class="text cancel-fee">キャンセル料発生</div>{% endif %}
         {%- if s.remarks %}<div class="text">{{ s.remarks }}</div>{% endif %}
       </td>
     </tr>
@@ -90,6 +91,7 @@
       <th>備考</th>
       <td>
         <div class="reason">理由：{{ prev.reason }}</div>
+        {%- if prev.cancel_fee %}<div class="text cancel-fee">キャンセル料発生</div>{% endif %}
         {%- if prev.remarks %}<div class="text">{{ prev.remarks }}</div>{% endif %}
       </td>
     </tr>

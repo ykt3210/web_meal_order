@@ -64,6 +64,13 @@
       </div>
     </div>
 
+    <div class="row">キャンセル料
+      <div class="choices">
+        <label class="toggle"><input type="checkbox" name="cancel_fee" value="1" {{ 'checked' if s.cancel_fee }}>
+          <span class="switch"></span> キャンセル料発生</label>
+      </div>
+    </div>
+
     <label class="row block">備考<textarea name="remarks" id="remarks" rows="3">{{ s.remarks }}</textarea></label>
   </fieldset>
 

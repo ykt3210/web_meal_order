@@ -203,12 +203,14 @@ def init_db():
                     until_at DATETIME NULL COMMENT 'まで日時（から の時のみ。その食事も食止め。未定は NULL）',
                     reason VARCHAR(20) NOT NULL COMMENT '理由',
                     remarks TEXT COMMENT '備考',
+                    cancel_fee TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'キャンセル料発生',
                     prev_recorded_at DATETIME NULL COMMENT '変更前の記録日時',
                     prev_stop_at DATETIME NULL COMMENT '変更前の食止め日時',
                     prev_stop_mode VARCHAR(10) NULL COMMENT '変更前の から/のみ',
                     prev_until_at DATETIME NULL COMMENT '変更前の まで日時',
                     prev_reason VARCHAR(20) NULL COMMENT '変更前の理由',
                     prev_remarks TEXT NULL COMMENT '変更前の備考',
+                    prev_cancel_fee TINYINT(1) NULL COMMENT '変更前のキャンセル料発生',
                     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                     KEY idx_customer_stop (customer_id, stop_at)
@@ -256,6 +258,17 @@ def init_db():
                 cur.execute(
                     "ALTER TABLE meal_stops ADD COLUMN prev_remarks TEXT NULL "
                     "COMMENT '変更前の備考' AFTER prev_reason"
+                )
+            cur.execute(
+                "SELECT column_name AS c FROM information_schema.columns "
+                "WHERE table_schema=%s AND table_name='meal_stops' AND column_name='cancel_fee'",
+                (config.MEAL_DB,),
+            )
+            if not cur.fetchone():
+                cur.execute(
+                    "ALTER TABLE meal_stops "
+                    "ADD COLUMN cancel_fee TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'キャンセル料発生' AFTER remarks, "
+                    "ADD COLUMN prev_cancel_fee TINYINT(1) NULL COMMENT '変更前のキャンセル料発生' AFTER prev_remarks"
                 )
             # 4番目の選択肢は空欄（NULL）を許可する
             cur.execute(
@@ -769,11 +782,12 @@ def read_stop_form():
     data = dict(
         recorded_at=recorded_at, stop_at=stop_at, stop_mode=mode,
         until_at=until_at, reason=reason, remarks=remarks,
+        cancel_fee=f.get("cancel_fee") == "1",
     )
     return data, errors
 
 
-STOP_FIELDS = ["recorded_at", "stop_at", "stop_mode", "until_at", "reason", "remarks"]
+STOP_FIELDS = ["recorded_at", "stop_at", "stop_mode", "until_at", "reason", "remarks", "cancel_fee"]
 PREV_FIELDS = ["stop_at", "stop_mode", "until_at", "reason"]  # 変更前を残す項目
 
 
@@ -785,7 +799,7 @@ def prev_filter(s):
     return dict(
         recorded_at=s["prev_recorded_at"], stop_at=s["prev_stop_at"],
         stop_mode=s["prev_stop_mode"], until_at=s["prev_until_at"], reason=s["prev_reason"],
-        remarks=s.get("prev_remarks"),
+        remarks=s.get("prev_remarks"), cancel_fee=bool(s.get("prev_cancel_fee")),
     )
 
 
@@ -803,6 +817,7 @@ def stop_form_values(s):
         until_meal=stop_meal_of(s.get("until_at")) or "",
         reason=s.get("reason", "" if s else STOP_DEFAULT_REASON),
         remarks=s.get("remarks") or "",
+        cancel_fee=bool(s.get("cancel_fee")),
     )
 
 
@@ -814,6 +829,7 @@ def stop_form_echo():
         stop_mode=f.get("stop_mode", ""),
         until_date=f.get("until_date", ""), until_meal=f.get("until_meal", ""),
         reason=f.get("reason", ""), remarks=f.get("remarks", ""),
+        cancel_fee=f.get("cancel_fee") == "1",
     )
 
 
@@ -858,8 +874,8 @@ def stop_edit(stop_id):
         values = [data[k] for k in STOP_FIELDS]
         # 食止めの中身（日時・から/のみ・まで・理由）が変わったら、直前の値を残す
         if any(s[k] != data[k] for k in PREV_FIELDS):
-            fields += ["prev_recorded_at", "prev_remarks"] + [f"prev_{k}" for k in PREV_FIELDS]
-            values += [s["recorded_at"], s["remarks"]] + [s[k] for k in PREV_FIELDS]
+            fields += ["prev_recorded_at", "prev_remarks", "prev_cancel_fee"] + [f"prev_{k}" for k in PREV_FIELDS]
+            values += [s["recorded_at"], s["remarks"], s["cancel_fee"]] + [s[k] for k in PREV_FIELDS]
         sets = ", ".join(f"{k}=%s" for k in fields)
         execute(f"UPDATE meal_stops SET {sets} WHERE id=%s", values + [stop_id])
         flash("食止めを更新しました")
