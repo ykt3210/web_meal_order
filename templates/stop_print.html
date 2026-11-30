@@ -29,9 +29,6 @@
 
   <table class="person">
     <tr>
-      <th>記録日時</th><td colspan="3">{{ s.recorded_at | wareki(true) }}</td>
-    </tr>
-    <tr>
       <th>氏名</th><td class="name">{{ customer.name }}<span class="sama">様</span></td>
       <th class="sub">性別</th><td class="short">{{ customer.gender_label }}</td>
     </tr>
@@ -73,7 +70,7 @@
   {% if prev %}
   {# 直前の値（編集で食止めの内容を変えたとき） #}
   {% set p_until_meal = stop_meal_of(prev.until_at) if prev.stop_mode == 'から' else None %}
-  <div class="prev-caption">変更前（記録日時：{{ prev.recorded_at | wareki(true) }}）</div>
+  <div class="prev-caption">変更前</div>
   <table class="slots prev-slots">
     <tr>
       <th>食止め</th>

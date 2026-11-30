@@ -22,15 +22,6 @@
 
   <fieldset>
     <legend>食止め</legend>
-    <div class="row">記録日時
-      <div class="choices">
-        <strong class="wareki wareki-main" data-for="recorded-at"></strong>
-        <button type="button" class="small" data-picker="recorded-at" data-label="日時を変更">{{ '確定' if not s.recorded_input else '日時を変更' }}</button>
-        <input type="datetime-local" name="recorded_at" id="recorded-at" value="{{ s.recorded_input }}"
-               step="60" required {{ 'hidden' if s.recorded_input }}>
-      </div>
-    </div>
-
     <div class="row">食止め日
       <div class="choices">
         <strong class="wareki wareki-main" data-for="stop-date"></strong>

@@ -502,11 +502,8 @@ def read_form():
             errors.append(f"{label}を選択してください")
         return v
 
-    try:
-        change_at = datetime.fromisoformat(f.get("change_date", "")).replace(second=0, microsecond=0)
-    except ValueError:
-        change_at = None
-        errors.append("変更日時を入力してください")
+    # 変更日時は入力しない（印刷日時があるため）。保存した日時を残す
+    change_at = datetime.now().replace(second=0, microsecond=0)
 
     start_at = None
     try:
@@ -557,7 +554,6 @@ def form_echo(data):
     f = request.form
     return dict(
         data,
-        change_input=f.get("change_date", ""),
         start_day_input=f.get("start_date", ""),
         start_meal=f.get("start_meal", ""),
         staple_amount=(f.get("staple_amount_free", "") if f.get("staple_amount") == FREE
@@ -600,7 +596,6 @@ def order_new():
     base = dict(order, reason="", start_meal="") if order else dict(NEW_DEFAULTS)
     order = dict(
         base, id=None,
-        change_input=datetime.now().strftime("%Y-%m-%dT%H:%M"),
         start_day_input=today.isoformat(),
     )
     return render_template("order_form.html", **form_context(order, customer_id))
@@ -621,7 +616,6 @@ def order_edit(order_id):
         flash("更新しました")
         return redirect(url_for("customer_detail", customer_id=data["customer_id"]))
     order.update(
-        change_input=order["change_date"].strftime("%Y-%m-%dT%H:%M"),
         start_day_input=order["start_date"].date().isoformat(),
         start_meal=start_meal_of(order["start_date"]) or "",
     )
@@ -726,13 +720,6 @@ def read_stop_form():
     f = request.form
     errors = []
 
-    def parse_dt(name, label):
-        try:
-            return datetime.fromisoformat(f.get(name, "")).replace(second=0, microsecond=0)
-        except ValueError:
-            errors.append(f"{label}を入力してください")
-            return None
-
     def slot_dt(day_name, meal_name):
         day_s, meal = f.get(day_name, ""), f.get(meal_name, "")
         try:
@@ -741,7 +728,8 @@ def read_stop_form():
             day = None
         return day, meal
 
-    recorded_at = parse_dt("recorded_at", "記録日時")
+    # 記録日時は入力しない（印刷日時があるため）。保存した日時を残す
+    recorded_at = datetime.now().replace(second=0, microsecond=0)
 
     stop_day, stop_meal = slot_dt("stop_date", "stop_meal")
     stop_at = None
@@ -806,7 +794,6 @@ def stop_form_values(s):
     s = s or {}
     return dict(
         id=s.get("id"),
-        recorded_input=(s.get("recorded_at") or datetime.now()).strftime("%Y-%m-%dT%H:%M"),
         stop_date=s["stop_at"].date().isoformat() if s.get("stop_at") else date.today().isoformat(),
         # 新規登録の初期値: 食止め時間は昼、から、理由は外出
         stop_meal=stop_meal_of(s.get("stop_at")) or ("" if s else STOP_DEFAULT_MEAL),
@@ -823,7 +810,6 @@ def stop_form_echo():
     f = request.form
     return dict(
         id=None,
-        recorded_input=f.get("recorded_at", ""),
         stop_date=f.get("stop_date", ""), stop_meal=f.get("stop_meal", ""),
         stop_mode=f.get("stop_mode", ""),
         until_date=f.get("until_date", ""), until_meal=f.get("until_meal", ""),
@@ -878,9 +864,7 @@ def stop_edit(stop_id):
         execute(f"UPDATE meal_stops SET {sets} WHERE id=%s", values + [stop_id])
         flash("食止めを更新しました")
         return redirect(url_for("customer_detail", customer_id=s["customer_id"]))
-    # 編集で変更するときは、記録日時の初期値を現在にする（前の記録日時は「変更前」に残る）
-    values = dict(stop_form_values(s), recorded_input=datetime.now().strftime("%Y-%m-%dT%H:%M"))
-    return render_stop_form(customer, values)
+    return render_stop_form(customer, stop_form_values(s))
 
 
 @app.route("/stops/<int:stop_id>/print")

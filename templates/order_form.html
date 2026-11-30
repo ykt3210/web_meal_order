@@ -45,14 +45,6 @@
 
   <fieldset>
     <legend>変更</legend>
-    <div class="row">変更日時
-      <div class="choices">
-        <strong class="wareki wareki-main" data-for="change-date"></strong>
-        <button type="button" class="small" data-picker="change-date" data-label="日時を変更">{{ '確定' if not order.get('change_input') else '日時を変更' }}</button>
-        <input type="datetime-local" name="change_date" id="change-date" value="{{ order.get('change_input') or '' }}"
-               step="60" required {{ 'hidden' if order.get('change_input') }}>
-      </div>
-    </div>
     <div class="row">開始日
       <div class="choices">
         <strong class="wareki wareki-main" data-for="start-date"></strong>
@@ -154,7 +146,7 @@
     show();
   });
 
-  // 変更日時・開始日は和暦で表示し、ボタンを押したときだけ入力欄（ピッカー）を出す
+  // 開始日は和暦で表示し、ボタンを押したときだけ入力欄（ピッカー）を出す
   document.querySelectorAll('button[data-picker]').forEach(btn => {
     const input = document.getElementById(btn.dataset.picker);
     const open = () => {
