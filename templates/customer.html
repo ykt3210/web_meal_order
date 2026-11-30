@@ -29,7 +29,7 @@
 {% endif %}{{ s.remarks or '' }}</td>
       <td class="left"><small>{{ s.recorded_at | wareki(true) }}</small></td>
       <td class="bulk">
-        <a class="btn small" href="{{ url_for('stop_print', stop_id=s.id) }}" target="_blank">印刷</a>
+        <a class="btn small" href="{{ url_for('stop_print', stop_id=s.id) }}">印刷</a>
         <a class="btn small" href="{{ url_for('stop_edit', stop_id=s.id) }}">編集</a>
         <form method="post" action="{{ url_for('stop_delete', stop_id=s.id) }}" onsubmit="return confirm('この食止めを削除しますか？')">
           <button class="small danger">削除</button>
@@ -58,7 +58,7 @@
       <strong>開始 {{ o.start_date | start_label }}</strong>
       <span class="muted">変更日時 {{ o.change_date | wareki(true) }} ・ {{ o.reason }}</span>
       <span class="actions">
-        <a class="btn small" href="{{ url_for('order_print', order_id=o.id) }}" target="_blank">印刷</a>
+        <a class="btn small" href="{{ url_for('order_print', order_id=o.id) }}">印刷</a>
         <a class="btn small" href="{{ url_for('order_edit', order_id=o.id) }}">編集</a>
         <form method="post" action="{{ url_for('order_delete', order_id=o.id) }}" onsubmit="return confirm('この記録を削除しますか？')">
           <button class="small danger">削除</button>
