@@ -1,23 +1,81 @@
 """食事箋管理アプリ (Flask + MySQL)
 
-利用者は claim_db.customers から読み取り（利用者一覧で PDF から更新もできる）、
+利用者は claim_db.customers から読み取り（登録・更新は利用者登録アプリ /customer/ で行う）、
 食事箋は同じ claim_db の meal_orders / meal_stops などのテーブルに保存する。
+設定（主食のグラム数）だけ職員ログイン（web_auth）で保護し、一般（staff）以外が変更できる。
+それ以外の画面（食事箋・食止めの登録・変更・削除・印刷を含む）はログインなしで使える。
 """
-import io
-import re
+import time as _time
 from datetime import date, datetime, time, timedelta
+from urllib.parse import urlencode
 
+import jwt
 import pymysql
-from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
-from werkzeug.security import check_password_hash, generate_password_hash
+from flask import Flask, abort, flash, g, redirect, render_template, request, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 import config
-import customer_import
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = config.SECRET_KEY
+# 同じサーバーの他のアプリと Cookie を取り合わないよう、アプリごとに名前を変える
+app.config["SESSION_COOKIE_NAME"] = "meal_session"
 app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024  # PDF の取り込み用（30MB まで）
 app.wsgi_app = ProxyFix(app.wsgi_app,x_for=1, x_proto=1, x_host=1, x_prefix=1)
+
+
+# ---------- ログイン（web_auth） ----------
+# ログインが必要な画面（一般以外だけ）。それ以外はログインなしで使える
+PROTECTED_ENDPOINTS = {"gram_settings", "gram_save", "cancel_fee_days_save"}
+
+
+def current_user():
+    """web_auth が発行したアクセストークン（JWT）から職員を確かめる。無効なら None"""
+    if "user" in g:
+        return g.user
+    g.user = None
+    token = request.cookies.get(config.AUTH_ACCESS_COOKIE)
+    if token:
+        try:
+            claims = jwt.decode(token, config.auth_jwt_secret(), algorithms=["HS256"],
+                                issuer=config.AUTH_JWT_ISSUER, options={"require": ["exp", "iat", "sub", "role"]})
+            g.user = {"id": claims["sub"], "name": claims.get("name", ""), "role": claims["role"]}
+        except jwt.InvalidTokenError:
+            pass
+    return g.user
+
+
+def can_edit():
+    """設定を変更できるか（一般以外）"""
+    user = current_user()
+    return bool(user and user["role"] in config.EDIT_ROLES)
+
+
+@app.before_request
+def require_login():
+    """設定の画面は、ログインしていなければ web_auth のログイン画面へ（ログイン後にこの画面へ戻る）。
+    アクセストークンが切れていても、web_auth がリフレッシュトークンで発行し直してすぐ戻す"""
+    if request.endpoint not in PROTECTED_ENDPOINTS:
+        return None
+    if not current_user():
+        back = request.script_root + (request.full_path.rstrip("?") if request.method == "GET" else "/")
+        return redirect(config.AUTH_URL + "login?" + urlencode({"next": back}))
+    if not can_edit():
+        abort(403)
+    return None
+
+
+@app.context_processor
+def inject_user():
+    user = current_user()
+    return {"me": user, "can_edit": can_edit(),
+            "role_label": config.ROLE_LABELS.get(user["role"], user["role"]) if user else "",
+            "auth_url": config.AUTH_URL}
+
+
+@app.errorhandler(403)
+def forbidden(_e):
+    flash("設定は一般の職員は変更できません", "error")
+    return redirect(url_for("index"))
 
 # ---------- 選択肢 ----------
 REASONS = ["食事形態変更", "退院", "入居"]
@@ -270,6 +328,19 @@ def init_db():
                     "ADD COLUMN cancel_fee TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'キャンセル料発生' AFTER remarks, "
                     "ADD COLUMN prev_cancel_fee TINYINT(1) NULL COMMENT '変更前のキャンセル料発生' AFTER prev_remarks"
                 )
+            # 「のみ」で昼・夕を選んだとき、その日のおやつも食止めにする印
+            cur.execute(
+                "SELECT column_name AS c FROM information_schema.columns "
+                "WHERE table_schema=%s AND table_name='meal_stops' AND column_name='with_snack'",
+                (config.MEAL_DB,),
+            )
+            if not cur.fetchone():
+                cur.execute(
+                    "ALTER TABLE meal_stops "
+                    "ADD COLUMN with_snack TINYINT(1) NOT NULL DEFAULT 0 "
+                    "COMMENT '「のみ」で昼・夕のとき、その日のおやつも食止め' AFTER until_at, "
+                    "ADD COLUMN prev_with_snack TINYINT(1) NULL COMMENT '変更前のおやつも' AFTER prev_until_at"
+                )
             # 4番目の選択肢は空欄（NULL）を許可する
             cur.execute(
                 "SELECT is_nullable AS n FROM information_schema.columns "
@@ -288,11 +359,6 @@ def init_db():
                     value VARCHAR(255) NOT NULL
                 ) DEFAULT CHARSET=utf8mb4
                 """
-            )
-            # 設定画面のパスワード（初期値 0000）
-            cur.execute(
-                "INSERT IGNORE INTO meal_settings (name, value) VALUES ('grams_password', %s)",
-                (generate_password_hash(DEFAULT_PASSWORD),),
             )
             cur.execute("SELECT COUNT(*) AS n FROM meal_staple_options")
             if cur.fetchone()["n"] == 0:
@@ -327,7 +393,7 @@ def decorate(c):
 
 
 def get_customers(include_left=False):
-    sql = f"SELECT id, number, name, gender, birthday, care_rank, room_number, end_date FROM {CUSTOMER_TABLE}"
+    sql = f"SELECT id, number, name, kana, gender, birthday, care_rank, room_number, end_date FROM {CUSTOMER_TABLE}"
     if not include_left:
         sql += " WHERE end_date IS NULL OR end_date >= CURDATE()"
     sql += " ORDER BY room_number IS NULL, room_number, id"
@@ -336,7 +402,7 @@ def get_customers(include_left=False):
 
 def get_customer(customer_id):
     c = query(
-        f"SELECT id, number, name, gender, birthday, care_rank, room_number, end_date FROM {CUSTOMER_TABLE} WHERE id=%s",
+        f"SELECT id, number, name, kana, gender, birthday, care_rank, room_number, end_date FROM {CUSTOMER_TABLE} WHERE id=%s",
         (customer_id,),
         one=True,
     )
@@ -427,51 +493,6 @@ def customer_list():
     )
 
 
-@app.post("/customers/import")
-def customer_import_pdf():
-    """介護ソフトの PDF から利用者（claim_db.customers）を更新する（web_report と同じ処理）"""
-    if not grams_unlocked():
-        flash("パスワードを入力してから取り込んでください", "error")
-        return redirect(url_for("gram_settings"))
-    sakou = request.files.get("sakou")
-    if not sakou or not sakou.filename:
-        flash("サ高住の入退者一覧（PDF）を選んでください", "error")
-        return redirect(url_for("gram_settings"))
-    if not sakou.filename.lower().endswith(".pdf"):
-        flash("PDF ファイルを選んでください", "error")
-        return redirect(url_for("gram_settings"))
-
-    try:
-        last_date, customers = customer_import.read_sakou(io.BytesIO(sakou.read()))
-    except customer_import.ImportError_ as e:
-        flash(str(e), "error")
-        return redirect(url_for("gram_settings"))
-    except Exception as e:  # PDF が壊れている・別の帳票など
-        app.logger.exception("customer import failed")
-        flash(f"PDF を読み取れませんでした（{type(e).__name__}）。帳票の種類を確認してください", "error")
-        return redirect(url_for("gram_settings"))
-
-    db = get_db()
-    try:
-        with db.cursor() as cur:
-            result = customer_import.apply(cur, CUSTOMER_TABLE, customers)
-        db.commit()
-    except Exception:
-        db.rollback()
-        app.logger.exception("customer import db update failed")
-        flash("利用者の更新に失敗しました。何も変更していません", "error")
-        return redirect(url_for("gram_settings"))
-
-    msg = (f"{wareki(last_date).rsplit('月', 1)[0]}月の入退者一覧から {len(customers)} 人を読み取りました："
-           f"追加 {len(result['added'])} 人・更新 {len(result['updated'])} 人・変更なし {result['same']} 人")
-    flash(msg)
-    if result["added"]:
-        flash("追加：" + "、".join(result["added"]))
-    if result["updated"]:
-        flash("更新：" + "、".join(f"{n}（{'・'.join(ch) or '並び順'}）" for n, ch in result["updated"]))
-    return redirect(url_for("gram_settings"))
-
-
 @app.route("/customers/<int:customer_id>")
 def customer_detail(customer_id):
     customer = get_customer(customer_id) or abort(404)
@@ -486,8 +507,12 @@ def customer_detail(customer_id):
     )
     for s in stops:
         s["status"] = stop_status(s, now)
+    # 名前のドロップダウン: 利用者一覧と同じ並び（退所した人を開いているときはその人も入れる）
+    customers = get_customers()
+    if all(c["id"] != customer["id"] for c in customers):
+        customers.append(customer)
     return render_template(
-        "customer.html", customer=customer, orders=orders, stops=stops, now=now
+        "customer.html", customer=customer, orders=orders, stops=stops, now=now, customers=customers
     )
 
 
@@ -668,6 +693,43 @@ STOP_DEFAULT_MEAL = "昼"      # 食止め時間・まで時間の初期値
 STOP_DEFAULT_REASON = "外出"  # 理由の初期値
 STOP_DEFAULT_MODE = "から"    # から/のみ の初期値
 ONLY_REASONS = {"外出", "受診"}  # この理由は「のみ」だけ（「から」は選べない）
+# 食止め日が今日からこの日数を切っていたら、警告を出してキャンセル料発生にチェックする（設定画面で変更）
+CANCEL_FEE_DAYS_DEFAULT = 4
+CANCEL_FEE_DAYS_MAX = 30
+
+
+def get_setting(name, default=None):
+    row = query("SELECT value FROM meal_settings WHERE name=%s", (name,), one=True)
+    return row["value"] if row else default
+
+
+def set_setting(name, value):
+    execute(
+        "INSERT INTO meal_settings (name, value) VALUES (%s,%s) ON DUPLICATE KEY UPDATE value=VALUES(value)",
+        (name, str(value)),
+    )
+
+
+def cancel_fee_days():
+    v = get_setting("cancel_fee_days")
+    return int(v) if v and v.isdigit() else CANCEL_FEE_DAYS_DEFAULT
+SNACK_MEALS = {"昼", "夕"}  # 「のみ」でこの食事を選んだときは、その日のおやつも一緒に食止めにできる
+SNACK = "おやつ"
+
+
+def stop_meals_of(s):
+    """「のみ」の食止めで止める食事の名前（おやつも なら おやつ を足して時刻順）"""
+    meals = [stop_meal_of(s["stop_at"])]
+    if s.get("with_snack") and s["stop_mode"] == "のみ":
+        meals.append(SNACK)
+    return sorted((m for m in meals if m), key=lambda m: STOP_MEALS[m])
+
+
+def snack_at(s):
+    """おやつも のときの、その日のおやつの日時（なければ None）"""
+    if s.get("with_snack") and s["stop_mode"] == "のみ":
+        return datetime.combine(s["stop_at"].date(), STOP_MEALS[SNACK])
+    return None
 
 
 def stop_meal_of(dt):
@@ -702,6 +764,8 @@ def stop_slot_label(dt):
 
 @app.template_filter("stop_label")
 def stop_label_filter(s):
+    if snack_at(s):  # 「令和8年12月1日 昼・おやつのみ」
+        return f"{wareki(s['stop_at'])} {'・'.join(stop_meals_of(s))}{s['stop_mode']}"
     return f"{stop_slot_label(s['stop_at'])}{s['stop_mode']}"
 
 
@@ -721,9 +785,10 @@ def until_label_filter(s):
 def stop_status(s, now=None):
     """食止めの状態: 'active'（食止め中）/ 'future'（予定）/ 'past'（終了）"""
     now = now or datetime.now()
-    if s["stop_at"] > now:
+    snack = snack_at(s)
+    if min(s["stop_at"], snack or s["stop_at"]) > now:  # 夕・おやつ なら おやつ（15時）から
         return "future"
-    last = s["stop_at"] if s["stop_mode"] == "のみ" else s["until_at"]
+    last = max(s["stop_at"], snack or s["stop_at"]) if s["stop_mode"] == "のみ" else s["until_at"]
     if last is None:  # まで が未定
         return "active"
     return "active" if now < slot_end(last) else "past"
@@ -779,16 +844,19 @@ def read_stop_form():
         elif reason not in UNTIL_OPTIONAL_REASONS:
             errors.append("「まで」を入力してください（空白で登録できるのは入院のときだけです）")
 
+    # おやつも: 「のみ」で昼・夕を選んだときだけ
+    with_snack = f.get("with_snack") == "1" and mode == "のみ" and stop_meal in SNACK_MEALS
+
     data = dict(
         recorded_at=recorded_at, stop_at=stop_at, stop_mode=mode,
-        until_at=until_at, reason=reason, remarks=remarks,
+        until_at=until_at, with_snack=with_snack, reason=reason, remarks=remarks,
         cancel_fee=f.get("cancel_fee") == "1",
     )
     return data, errors
 
 
-STOP_FIELDS = ["recorded_at", "stop_at", "stop_mode", "until_at", "reason", "remarks", "cancel_fee"]
-PREV_FIELDS = ["stop_at", "stop_mode", "until_at", "reason"]  # 変更前を残す項目
+STOP_FIELDS = ["recorded_at", "stop_at", "stop_mode", "until_at", "with_snack", "reason", "remarks", "cancel_fee"]
+PREV_FIELDS = ["stop_at", "stop_mode", "until_at", "with_snack", "reason"]  # 変更前を残す項目
 
 
 @app.template_filter("prev")
@@ -799,6 +867,7 @@ def prev_filter(s):
     return dict(
         recorded_at=s["prev_recorded_at"], stop_at=s["prev_stop_at"],
         stop_mode=s["prev_stop_mode"], until_at=s["prev_until_at"], reason=s["prev_reason"],
+        with_snack=bool(s.get("prev_with_snack")),
         remarks=s.get("prev_remarks"), cancel_fee=bool(s.get("prev_cancel_fee")),
     )
 
@@ -815,6 +884,7 @@ def stop_form_values(s):
                          "のみ" if STOP_DEFAULT_REASON in ONLY_REASONS else STOP_DEFAULT_MODE),
         until_date=s["until_at"].date().isoformat() if s.get("until_at") else "",
         until_meal=stop_meal_of(s.get("until_at")) or "",
+        with_snack=bool(s.get("with_snack")),
         reason=s.get("reason", "" if s else STOP_DEFAULT_REASON),
         remarks=s.get("remarks") or "",
         cancel_fee=bool(s.get("cancel_fee")),
@@ -828,6 +898,7 @@ def stop_form_echo():
         stop_date=f.get("stop_date", ""), stop_meal=f.get("stop_meal", ""),
         stop_mode=f.get("stop_mode", ""),
         until_date=f.get("until_date", ""), until_meal=f.get("until_meal", ""),
+        with_snack=f.get("with_snack") == "1",
         reason=f.get("reason", ""), remarks=f.get("remarks", ""),
         cancel_fee=f.get("cancel_fee") == "1",
     )
@@ -839,6 +910,8 @@ def render_stop_form(customer, values):
         STOP_MEALS=list(STOP_MEALS), STOP_MODES=STOP_MODES, STOP_REASONS=STOP_REASONS,
         UNTIL_OPTIONAL_REASONS=sorted(UNTIL_OPTIONAL_REASONS),
         STOP_DEFAULT_MEAL=STOP_DEFAULT_MEAL, ONLY_REASONS=sorted(ONLY_REASONS),
+        SNACK_MEALS=sorted(SNACK_MEALS), CANCEL_FEE_DAYS=cancel_fee_days(),
+        today=date.today().isoformat(),
     )
 
 
@@ -873,7 +946,7 @@ def stop_edit(stop_id):
         fields = list(STOP_FIELDS)
         values = [data[k] for k in STOP_FIELDS]
         # 食止めの中身（日時・から/のみ・まで・理由）が変わったら、直前の値を残す
-        if any(s[k] != data[k] for k in PREV_FIELDS):
+        if any((bool(s[k]) if k == "with_snack" else s[k]) != data[k] for k in PREV_FIELDS):
             fields += ["prev_recorded_at", "prev_remarks", "prev_cancel_fee"] + [f"prev_{k}" for k in PREV_FIELDS]
             values += [s["recorded_at"], s["remarks"], s["cancel_fee"]] + [s[k] for k in PREV_FIELDS]
         sets = ", ".join(f"{k}=%s" for k in fields)
@@ -890,10 +963,10 @@ def stop_print(stop_id):
     return render_template(
         "stop_print.html", s=s, customer=customer,
         age_at_stop=calc_age(customer["birthday"], s["stop_at"].date()),
-        stop_meal=stop_meal_of(s["stop_at"]),
+        stop_meals=stop_meals_of(s),
         until_meal=stop_meal_of(s["until_at"]) if s["stop_mode"] == "から" else None,
         MEALS=list(STOP_MEALS), MODES=STOP_MODES,
-        prev=prev_filter(s), stop_meal_of=stop_meal_of,
+        prev=prev_filter(s), stop_meal_of=stop_meal_of, stop_meals_of=stop_meals_of,
         printed_at=datetime.now(),
     )
 
@@ -906,91 +979,29 @@ def stop_delete(stop_id):
     return redirect(url_for("customer_detail", customer_id=s["customer_id"]))
 
 
-# ---------- 設定（主食のグラム数・パスワード保護） ----------
-DEFAULT_PASSWORD = "0000"
-PIN_RE = re.compile(r"\d{4}")
-UNLOCK_MINUTES = config.SETTINGS_UNLOCK_MINUTES    # パスワード入力後、変更できる時間（config.py で設定）
-MAX_FAILS = config.SETTINGS_MAX_FAILS              # 続けて間違えられる回数（同上）
-LOCKOUT_MINUTES = config.SETTINGS_LOCKOUT_MINUTES  # 上限を超えたら入力できない時間（同上）
-
-
-def get_setting(name, default=None):
-    row = query("SELECT value FROM meal_settings WHERE name=%s", (name,), one=True)
-    return row["value"] if row else default
-
-
-def set_setting(name, value):
-    execute(
-        "INSERT INTO meal_settings (name, value) VALUES (%s,%s) "
-        "ON DUPLICATE KEY UPDATE value=VALUES(value)",
-        (name, str(value)),
-    )
-
-
-def lockout_until():
-    v = get_setting("grams_lock_until")
-    until = datetime.fromisoformat(v) if v else None
-    return until if until and until > datetime.now() else None
-
-
-def verify_password(pw):
-    """パスワードを確認する。連続で間違えると一定時間ロックする。
-    戻り値: (正しいか, エラーメッセージ)"""
-    until = lockout_until()
-    if until:
-        return False, f"パスワードを続けて間違えたため、{until:%H:%M} まで入力できません"
-    if PIN_RE.fullmatch(pw or "") and check_password_hash(get_setting("grams_password", ""), pw):
-        set_setting("grams_fails", 0)
-        return True, None
-    fails = int(get_setting("grams_fails", "0")) + 1
-    if fails >= MAX_FAILS:
-        until = datetime.now() + timedelta(minutes=LOCKOUT_MINUTES)
-        set_setting("grams_lock_until", until.isoformat(timespec="seconds"))
-        set_setting("grams_fails", 0)
-        return False, f"パスワードを{MAX_FAILS}回間違えたため、{until:%H:%M} まで入力できません"
-    set_setting("grams_fails", fails)
-    return False, f"パスワードが違います（あと{MAX_FAILS - fails}回）"
-
-
-def grams_unlocked():
-    v = session.get("grams_unlocked_until")
-    return bool(v and datetime.fromisoformat(v) > datetime.now())
-
-
+# ---------- 設定（主食のグラム数） ----------
 @app.route("/settings/grams")
 def gram_settings():
-    until = session.get("grams_unlocked_until") if grams_unlocked() else None
     return render_template(
         "settings.html", staple_opts=staple_options(), STAPLES=STAPLES,
         OPTIONAL_GRAM_INDEX=OPTIONAL_GRAM_INDEX,
-        unlocked=bool(until), unlocked_until=until and datetime.fromisoformat(until),
+        cancel_fee_days=cancel_fee_days(), CANCEL_FEE_DAYS_MAX=CANCEL_FEE_DAYS_MAX,
     )
 
 
-@app.post("/settings/grams/unlock")
-def gram_unlock():
-    ok, err = verify_password(request.form.get("password", ""))
-    if ok:
-        until = datetime.now() + timedelta(minutes=UNLOCK_MINUTES)
-        session["grams_unlocked_until"] = until.isoformat(timespec="seconds")
-        flash(f"変更できるようになりました（{until:%H:%M} まで）")
-    else:
-        flash(err, "error")
-    return redirect(url_for("gram_settings"))
-
-
-@app.post("/settings/grams/lock")
-def gram_lock():
-    session.pop("grams_unlocked_until", None)
-    flash("ロックしました")
+@app.post("/settings/cancel-fee-days")
+def cancel_fee_days_save():
+    raw = request.form.get("cancel_fee_days", "").strip()
+    if not raw.isdigit() or not 0 <= int(raw) <= CANCEL_FEE_DAYS_MAX:
+        flash(f"日数は 0〜{CANCEL_FEE_DAYS_MAX} の数字で入力してください", "error")
+        return redirect(url_for("gram_settings"))
+    set_setting("cancel_fee_days", int(raw))
+    flash(f"キャンセル料の日数を {int(raw)} 日にしました" + ("（0 日: 警告とチェックをしません）" if int(raw) == 0 else ""))
     return redirect(url_for("gram_settings"))
 
 
 @app.post("/settings/grams")
 def gram_save():
-    if not grams_unlocked():
-        flash("パスワードを入力してから変更してください", "error")
-        return redirect(url_for("gram_settings"))
     values = {}
     for s in STAPLES:
         for i in range(4):
@@ -1014,27 +1025,21 @@ def gram_save():
     return redirect(url_for("gram_settings"))
 
 
-@app.post("/settings/password")
-def password_change():
-    old = request.form.get("old_password", "")
-    new = request.form.get("new_password", "")
-    confirm = request.form.get("new_password_confirm", "")
-    if not PIN_RE.fullmatch(new):
-        flash("新しいパスワードは数字4桁で入力してください", "error")
-    elif new != confirm:
-        flash("新しいパスワード（確認）が一致しません", "error")
-    else:
-        ok, err = verify_password(old)
-        if ok:
-            set_setting("grams_password", generate_password_hash(new))
-            session.pop("grams_unlocked_until", None)
-            flash("パスワードを変更しました")
-        else:
-            flash(err.replace("パスワードが違います", "前のパスワードが違います"), "error")
-    return redirect(url_for("gram_settings"))
+def init_db_when_ready(wait_seconds=90):
+    """MySQL の再起動中に起動しても止まらないよう、つながるまで待ってから初期化する"""
+    deadline = _time.monotonic() + wait_seconds
+    while True:
+        try:
+            init_db()
+            return
+        except pymysql.err.OperationalError as e:
+            if _time.monotonic() >= deadline:
+                raise
+            app.logger.warning("MySQL に接続できません。5秒後にもう一度試します: %s", e)
+            _time.sleep(5)
 
 
-init_db()
+init_db_when_ready()
 
 if __name__ == "__main__":
     app.run(debug=True)

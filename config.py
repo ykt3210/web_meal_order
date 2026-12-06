@@ -22,9 +22,57 @@ CARE_RANK_LABELS = {
     3: "要介護1", 4: "要介護2", 5: "要介護3", 6: "要介護4", 7: "要介護5",
 }
 
-# 設定画面のパスワード
-SETTINGS_UNLOCK_MINUTES = 30  # パスワード入力後、変更できる時間（分）
-SETTINGS_MAX_FAILS = 5        # 続けて間違えられる回数
-SETTINGS_LOCKOUT_MINUTES = 5  # 上限を超えたら入力できない時間（分）
+# 職員ログイン（web_auth）。アクセストークン（JWT）を web_auth と同じ鍵で確かめる
+AUTH_URL = "/auth/"
+AUTH_ACCESS_COOKIE = "access_token"
+AUTH_JWT_ISSUER = "web_auth"
+_AUTH_JWT_SECRET_FILE = os.environ.get("MEAL_AUTH_JWT_SECRET_FILE", "/var/www/web_auth/jwt_secret")
+_auth_jwt_secret = None
 
-SECRET_KEY = os.environ.get("MEAL_SECRET_KEY", "change-me-in-production")
+
+def auth_jwt_secret():
+    """web_auth の JWT の鍵（web_auth が初回に作るので、ここでは作らずに読むだけ）"""
+    global _auth_jwt_secret
+    if _auth_jwt_secret is None:
+        if os.environ.get("MEAL_AUTH_JWT_SECRET"):
+            _auth_jwt_secret = os.environ["MEAL_AUTH_JWT_SECRET"]
+        else:
+            with open(_AUTH_JWT_SECRET_FILE) as f:
+                _auth_jwt_secret = f.read().strip()
+    return _auth_jwt_secret
+
+
+# web_auth のロール（表示名）と、登録・変更・削除・設定ができるロール（一般 staff 以外）
+ROLE_LABELS = {
+    "sysadmin": "システム管理者", "admin": "管理者", "caremanager": "ケアマネ", "clerk": "事務員",
+    "dietitian": "管理栄養士", "leader": "リーダー", "staff": "一般",
+}
+EDIT_ROLES = ("sysadmin", "admin", "caremanager", "clerk", "dietitian", "leader")
+
+# セッションの署名鍵: 環境変数 → このフォルダの secret_key ファイル（初回に自動生成）
+_KEY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "secret_key")
+
+
+def _secret_key():
+    if os.environ.get("MEAL_SECRET_KEY"):
+        return os.environ["MEAL_SECRET_KEY"]
+    if not os.path.exists(_KEY_FILE):
+        # 一時ファイルに書いてからリンクする（同時に起動したワーカーが書きかけを読まないように）
+        import secrets
+        import tempfile
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(_KEY_FILE))
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(secrets.token_hex(32))
+            os.chmod(tmp, 0o640)
+            try:
+                os.link(tmp, _KEY_FILE)
+            except FileExistsError:  # 別のワーカーが先に作った
+                pass
+        finally:
+            os.remove(tmp)
+    with open(_KEY_FILE) as f:
+        return f.read().strip()
+
+
+SECRET_KEY = _secret_key()

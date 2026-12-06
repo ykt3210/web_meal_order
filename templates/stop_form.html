@@ -29,6 +29,7 @@
         <input type="date" name="stop_date" id="stop-date" value="{{ s.stop_date }}" required {{ 'hidden' if s.stop_date }}>
       </div>
     </div>
+    <p class="late-warning" id="late-warning" hidden></p>
     <div class="row">食止め時間
       <div class="choices">
         {{ meal_radios('stop_meal', s.stop_meal) }}
@@ -36,6 +37,9 @@
         {% for m in STOP_MODES %}
           <label><input type="radio" name="stop_mode" value="{{ m }}" {{ 'checked' if s.stop_mode == m }} required> {{ m }}</label>
         {% endfor %}
+        <label class="snack" id="snack-label"><input type="checkbox" name="with_snack" value="1" id="with-snack"
+               {{ 'checked' if s.with_snack }}> おやつも</label>
+        <span class="muted" id="snack-note"></span>
       </div>
     </div>
 
@@ -68,6 +72,7 @@
       <div class="choices">
         <label class="toggle"><input type="checkbox" name="cancel_fee" value="1" {{ 'checked' if s.cancel_fee }}>
           <span class="switch"></span> キャンセル料発生</label>
+        <span class="muted" id="fee-note"></span>
       </div>
     </div>
 
@@ -194,6 +199,53 @@
     lockMode();
   }));
   form.querySelectorAll('input[name=stop_mode], input[name=reason]').forEach(r => r.addEventListener('change', update));
+
+  // 「のみ」で昼・夕を選んだときだけ「おやつも」を選べる（それ以外は外す）
+  const SNACK_MEALS = {{ SNACK_MEALS | tojson }};
+  const withSnack = document.getElementById('with-snack');
+  function updateSnack() {
+    const ok = val('stop_mode') === 'のみ' && SNACK_MEALS.includes(val('stop_meal'));
+    if (!ok) withSnack.checked = false;
+    withSnack.disabled = !ok;
+    document.getElementById('snack-label').classList.toggle('disabled', !ok);
+    document.getElementById('snack-note').textContent = ok && withSnack.checked
+      ? (val('stop_meal') === '夕' ? '（その日のおやつと夕食）' : '（その日の昼食とおやつ）') : '';
+  }
+  form.querySelectorAll('input[name=stop_mode], input[name=reason], input[name=stop_meal], #with-snack')
+    .forEach(r => r.addEventListener('change', updateSnack));
+  updateSnack();
+
+  // 食止め日が今日から設定の日数（{{ CANCEL_FEE_DAYS }} 日）を切っていたら警告して、キャンセル料発生にチェックする
+  // （編集で開いたときは保存済みの値のまま。日付を変えたときと新規登録のときに、日付に合わせて付け外しする）
+  const LATE_DAYS = {{ CANCEL_FEE_DAYS }};
+  const TODAY = {{ today | tojson }};
+  const stopDate = document.getElementById('stop-date');
+  const feeBox = form.querySelector('input[name=cancel_fee]');
+  function daysAhead(iso) {
+    const [y, m, d] = iso.split('-').map(Number), [ty, tm, td] = TODAY.split('-').map(Number);
+    return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(ty, tm - 1, td)) / 86400000);
+  }
+  function checkLate(autoCheck) {
+    const warn = document.getElementById('late-warning');
+    const late = LATE_DAYS > 0 && stopDate.value && daysAhead(stopDate.value) < LATE_DAYS;
+    warn.hidden = !late;
+    if (late) {
+      const n = daysAhead(stopDate.value);
+      warn.textContent = '⚠ 食止め日が' + (n < 0 ? '過ぎています' : n === 0 ? '今日です' : n + '日後です') +
+        '（' + LATE_DAYS + '日を切っています）。キャンセル料が発生します。';
+    }
+    // 日付に合わせて付け外しする（切っていればチェック、切っていなければ外す）
+    let note = '';
+    if (autoCheck && stopDate.value && LATE_DAYS > 0) {
+      if (late && !feeBox.checked) note = '（' + LATE_DAYS + '日を切っているため自動でチェックしました）';
+      if (!late && feeBox.checked) note = '（' + LATE_DAYS + '日以上先なので自動でチェックを外しました）';
+      feeBox.checked = late;
+    }
+    document.getElementById('fee-note').textContent = note;
+  }
+  stopDate.addEventListener('change', () => checkLate(true));
+  feeBox.addEventListener('change', () => { document.getElementById('fee-note').textContent = ''; });
+  checkLate({{ 'false' if s.id else 'true' }});
   remarks.addEventListener('input', update);
   lockMode();
   update();

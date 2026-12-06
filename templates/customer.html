@@ -1,6 +1,19 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>{{ customer.name }} さん</h2>
+<div class="customer-head">
+  <h2>
+    <select id="customer-select" aria-label="利用者を切り替える">
+      {% for c in customers %}
+        <option value="{{ url_for('customer_detail', customer_id=c.id) }}" {{ 'selected' if c.id == customer.id }}>
+          {%- if c.room_number %}{{ c.room_number }}　{% endif %}{{ c.name }}{% if c.left %}（退所）{% endif -%}
+        </option>
+      {% endfor %}
+    </select>
+    さん
+  </h2>
+  <a class="btn small" href="{{ url_for('customer_list') }}">← 利用者一覧に戻る</a>
+</div>
+{% if customer.kana %}<p class="kana muted">{{ customer.kana }}</p>{% endif %}
 <dl class="profile">
   <dt>性別</dt><dd>{{ customer.gender_label }}</dd>
   <dt>生年月日</dt><dd>{{ customer.birthday | wareki }}</dd>
@@ -80,4 +93,11 @@
 {% else %}
   <p class="muted">まだ登録されていません。</p>
 {% endfor %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // 名前を選ぶとその利用者の画面へ
+  document.getElementById('customer-select').addEventListener('change', e => { location.href = e.target.value; });
+</script>
 {% endblock %}

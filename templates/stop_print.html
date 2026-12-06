@@ -9,7 +9,8 @@
 <body>
 {# 選択肢を並べ、選ばれたものを ○ で囲む #}
 {% macro circles(options, selected) -%}
-  {% for v in options %}<span class="circ {{ 'on' if v == selected }}">{{ v }}</span>{% endfor %}
+  {% set sel = selected if selected is sequence and selected is not string else [selected] %}
+  {% for v in options %}<span class="circ {{ 'on' if v in sel }}">{{ v }}</span>{% endfor %}
 {%- endmacro %}
 
 <div class="toolbar no-print">
@@ -45,7 +46,7 @@
     <tr>
       <th>食止め</th>
       <td class="date">{{ s.stop_at | wareki }}</td>
-      <td class="meals">{{ circles(MEALS, stop_meal) }}</td>
+      <td class="meals">{{ circles(MEALS, stop_meals) }}</td>
       <td class="mode">{{ circles(MODES, s.stop_mode) }}</td>
     </tr>
     <tr>
@@ -76,7 +77,7 @@
     <tr>
       <th>食止め</th>
       <td class="date">{{ prev.stop_at | wareki }}</td>
-      <td class="meals">{{ circles(MEALS, stop_meal_of(prev.stop_at)) }}</td>
+      <td class="meals">{{ circles(MEALS, stop_meals_of(prev)) }}</td>
       <td class="mode">{{ circles(MODES, prev.stop_mode) }}</td>
     </tr>
     <tr>

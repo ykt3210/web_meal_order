@@ -7,7 +7,8 @@ name = "pypi"
 flask = "*"
 pymysql = "*"
 pdfplumber = "*"
-gunicorn = "*"c
+gunicorn = "*"
+pyjwt = "*"
 
 [dev-packages]
 

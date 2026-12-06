@@ -5,6 +5,9 @@ header h1 { margin: 0; font-size: 1.2rem; }
 nav { display: flex; align-items: center; gap: 16px; }
 nav a { color: #fff; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; line-height: 1; }
 nav a:hover { text-decoration: underline; }
+nav form { margin: 0; }
+nav .me { font-size: .9rem; }
+nav button.small { background: transparent; color: #fff; border-color: rgba(255,255,255,.6); }
 main { max-width: 960px; margin: 24px auto; padding: 0 16px; }
 
 .pager { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
@@ -144,3 +147,32 @@ label.disabled { color: #bbb; }
 .toggle input:checked + .switch { background: #fff; }
 .toggle input:checked + .switch::after { background: #e46c0a; transform: translateX(16px); }
 .cancel-fee { color: #c0392b; font-weight: bold; }
+
+/* 食止め日が近いときの警告 */
+.late-warning { margin: 4px 0 8px; padding: 8px 12px; border-radius: 6px; background: #fff4e5; border: 1px solid #f59e0b; color: #92400e; font-weight: bold; }
+
+.inline-setting { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #fff; border-radius: 8px; padding: 12px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.inline-setting input { width: 5em; }
+
+/* 利用者の画面: 名前のドロップダウンと「利用者一覧に戻る」 */
+.customer-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.customer-head h2 { margin: 0; display: flex; align-items: center; gap: 6px; }
+#customer-select { font: inherit; font-size: 1.1rem; font-weight: bold; padding: 4px 8px; border: 1px solid #ccc; border-radius: 6px; background: #fff; max-width: 100%; }
+p.kana { margin: 2px 0 8px; font-size: .9rem; }
+
+/* 名前をクリックするとログアウト */
+form.logout { display: inline; margin: 0; }
+form.logout button.me { background: none; border: none; padding: 0; color: inherit; font: inherit; font-size: .9rem; cursor: pointer; }
+form.logout button.me:hover { text-decoration: underline; }
+
+/* ヘッダーのロゴ（アプリ名の前） */
+header h1 a { display: inline-flex; align-items: center; gap: 10px; }
+header h1 img.logo { width: 44px; height: 44px; box-sizing: border-box; padding: 4px; object-fit: contain; background: #fff; border-radius: 50%; }  /* 白い丸の中にロゴ */
+
+/* ロゴ（ホームへ）とアプリ名を横に並べる */
+header h1 { display: flex; align-items: center; gap: 10px; }
+header h1 a.home { display: inline-flex; }
+
+/* ヘッダーのユーザー名（クリックでログアウト）を枠で囲む */
+header form.logout button.me { border: 1px solid rgba(255,255,255,.75); border-radius: 8px; padding: 7px 16px; }
+header form.logout button.me:hover { background: rgba(255,255,255,.15); text-decoration: none; }
